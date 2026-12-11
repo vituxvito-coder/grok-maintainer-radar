@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>grok-issue-triage — Grok reads your issues so you don't have to</title>
+<title>grok-maintainer-radar — A radar for maintainers, powered by Grok</title>
 <style>
   body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
          margin: 0; background: #0d1117; color: #e6edf3; line-height: 1.6; }
@@ -23,18 +23,18 @@
 </head>
 <body>
 <main>
-  <h1>grok-issue-triage</h1>
-  <p class="tag">Let Grok do the first pass over your GitHub issues:
-  category, priority, labels, duplicates, one-line summaries.</p>
+  <h1>grok-maintainer-radar</h1>
+  <p class="tag">A radar for open-source maintainers, powered by Grok: triage,
+  backlog risk scoring, heat detection, suggested replies, weekly digest.</p>
 
   <h2>Try the demo (no key needed)</h2>
-  <pre>git clone https://github.com/vituxvito-coder/grok-issue-triage
-cd grok-issue-triage
-python3 -m grok_issue_triage --demo</pre>
+  <pre>git clone https://github.com/vituxvito-coder/grok-maintainer-radar
+cd grok-maintainer-radar
+python3 -m grok_issue_triage --demo --digest</pre>
 
   <h2>Run it on a real repo with Grok</h2>
   <pre>export XAI_API_KEY=xai-...   # from https://console.x.ai
-python3 -m grok_issue_triage owner/repo --apply-labels</pre>
+python3 -m grok_issue_triage owner/repo --digest --replies</pre>
 
   <h2>What the report looks like</h2>
   <div class="card">
@@ -47,11 +47,11 @@ python3 -m grok_issue_triage owner/repo --apply-labels</pre>
       <li>🟠 <strong>P1</strong> #106 Sync fails with 500 error when file is over 10MB.
         <span class="label">bug</span> <span class="label">priority:high</span></li>
     </ul>
-    <p>Full sample: <a href="https://github.com/vituxvito-coder/grok-issue-triage/blob/main/examples/sample-report.md">examples/sample-report.md</a></p>
+    <p>Full sample: <a href="https://github.com/vituxvito-coder/grok-maintainer-radar/blob/main/examples/sample-report.md">examples/sample-report.md</a></p>
   </div>
 
   <p>Zero dependencies, Python 3.10+ standard library only, MIT licensed.
-  Source: <a href="https://github.com/vituxvito-coder/grok-issue-triage">github.com/vituxvito-coder/grok-issue-triage</a></p>
+  Source: <a href="https://github.com/vituxvito-coder/grok-maintainer-radar">github.com/vituxvito-coder/grok-maintainer-radar</a></p>
 </main>
 </body>
 </html>
