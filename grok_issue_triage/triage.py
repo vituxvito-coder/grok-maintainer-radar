@@ -82,6 +82,75 @@ def grok_triage_issue(issue: dict, earlier: list[dict], api_key: str,
     return _normalise(issue, _parse_json_object(content), engine=f"grok:{model}")
 
 
+BATCH_SYSTEM_PROMPT = SYSTEM_PROMPT + """
+You will receive several issues at once. Reply with ONLY a JSON array with one
+object per issue, in the same order, each object also carrying "number" set to
+that issue's number. No markdown fences, no commentary."""
+
+
+def grok_triage_batch(chunk: list[dict], earlier: list[dict], api_key: str,
+                      model: str = DEFAULT_MODEL, timeout: int = 120) -> list[dict]:
+    """Triage a chunk of issues in ONE Grok call.
+
+    Raises on transport/parse errors; callers fall back to per-issue calls.
+    """
+    earlier_lines = "\n".join(
+        f"#{e['number']}: {e['title']}" for e in earlier[-50:]
+    ) or "(none)"
+    blocks = []
+    for issue in chunk:
+        body = (issue.get('body') or '').strip()[:2000]
+        blocks.append(f"Issue #{issue['number']}: {issue['title']}\n{body}")
+    user_prompt = (
+        f"Earlier open issues (for duplicate detection):\n{earlier_lines}\n\n"
+        + "\n\n---\n\n".join(blocks)
+    )
+    payload = json.dumps({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": BATCH_SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0,
+    }).encode()
+    req = urllib.request.Request(
+        f"{XAI_BASE_URL}/chat/completions",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode())
+    content = data["choices"][0]["message"]["content"]
+    rows = _parse_json_array(content)
+    by_number = {r.get("number"): r for r in rows if isinstance(r, dict)}
+    if len(by_number) != len(chunk) or any(
+            i["number"] not in by_number for i in chunk):
+        raise ValueError("batch response did not cover every issue")
+    return [_normalise(i, by_number[i["number"]], engine=f"grok:{model}")
+            for i in chunk]
+
+
+def _parse_json_array(text: str) -> list:
+    """Parse a JSON array, tolerating markdown fences and surrounding prose."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S)
+    try:
+        rows = json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\[.*\]", text, flags=re.S)
+        if not match:
+            raise ValueError(f"model did not return a JSON array: {text[:200]!r}")
+        rows = json.loads(match.group(0))
+    if not isinstance(rows, list):
+        raise ValueError("model did not return a JSON array")
+    return rows
+
+
 def _parse_json_object(text: str) -> dict:
     """Parse a JSON object, tolerating markdown fences and surrounding prose."""
     text = text.strip()
@@ -217,22 +286,39 @@ def _normalise(issue: dict, raw: dict, engine: str) -> dict:
 
 def triage_issues(issues: list[dict], engine: str = "auto",
                   api_key: str | None = None,
-                  model: str = DEFAULT_MODEL) -> list[dict]:
-    """Triage a list of issues oldest-first so duplicates point backwards."""
+                  model: str = DEFAULT_MODEL,
+                  batch_size: int = 1) -> list[dict]:
+    """Triage a list of issues oldest-first so duplicates point backwards.
+
+    With ``batch_size > 1`` and the Grok engine, issues go out in chunks of
+    that many per API call; a chunk whose response does not parse cleanly
+    falls back to one call per issue, so output schema never changes.
+    """
     ordered = sorted(issues, key=lambda i: i["number"])
     api_key = api_key or os.environ.get("XAI_API_KEY")
     if engine == "auto":
         engine = "grok" if api_key else "offline"
+    if engine == "grok" and not api_key:
+        raise RuntimeError(
+            "XAI_API_KEY is not set. Get a key at https://console.x.ai "
+            "or run with --engine offline / --demo.")
     results: list[dict] = []
     earlier: list[dict] = []
-    for issue in ordered:
-        if engine == "grok":
-            if not api_key:
-                raise RuntimeError(
-                    "XAI_API_KEY is not set. Get a key at https://console.x.ai "
-                    "or run with --engine offline / --demo.")
-            results.append(grok_triage_issue(issue, earlier, api_key, model))
+    step = batch_size if (engine == "grok" and batch_size > 1) else 1
+    for start in range(0, len(ordered), step):
+        chunk = ordered[start:start + step]
+        if engine == "grok" and step > 1:
+            try:
+                results.extend(grok_triage_batch(chunk, earlier, api_key, model))
+            except Exception:
+                for issue in chunk:
+                    results.append(
+                        grok_triage_issue(issue, earlier, api_key, model))
+                    earlier.append(issue)
+                continue
+        elif engine == "grok":
+            results.append(grok_triage_issue(chunk[0], earlier, api_key, model))
         else:
-            results.append(offline_triage_issue(issue, earlier))
-        earlier.append(issue)
+            results.append(offline_triage_issue(chunk[0], earlier))
+        earlier.extend(chunk)
     return results
