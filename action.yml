@@ -1,0 +1,45 @@
+name: Grok Maintainer Radar
+description: >-
+  Triage open issues with Grok and post a weekly maintainer digest
+  (urgent, stale, heating up, closable duplicates) as a workflow summary.
+author: vituxvito-coder
+branding:
+  icon: radar
+  color: purple
+
+inputs:
+  xai-api-key:
+    description: xAI API key (store it as a repository secret)
+    required: true
+  model:
+    description: Grok model id
+    required: false
+    default: grok-4
+  limit:
+    description: Max open issues to triage
+    required: false
+    default: "50"
+  apply-labels:
+    description: Write suggested labels back to issues (true/false)
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Run maintainer radar
+      shell: bash
+      env:
+        XAI_API_KEY: ${{ inputs.xai-api-key }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        git clone --depth 1 https://github.com/vituxvito-coder/grok-maintainer-radar /tmp/radar
+        cd /tmp/radar
+        EXTRA=""
+        if [ "${{ inputs.apply-labels }}" = "true" ]; then EXTRA="--apply-labels"; fi
+        python3 -m grok_issue_triage "${{ github.repository }}" \
+          --model "${{ inputs.model }}" --limit "${{ inputs.limit }}" \
+          --digest $EXTRA >> "$GITHUB_STEP_SUMMARY"
