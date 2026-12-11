@@ -16,14 +16,16 @@ from pathlib import Path
 
 from . import __version__
 from .github_api import apply_labels, fetch_open_issues
-from .report import render_markdown
+from .radar import suggested_reply, weekly_digest
+from .report import render_html, render_markdown
 from .triage import DEFAULT_MODEL, triage_issues
 
 SAMPLE_ISSUES = [
     {"number": 101, "title": "App crashes on startup after v2.3 update",
      "body": "Since updating, the app crashes immediately on launch for all "
              "users on Windows. Reinstalling does not help.",
-     "html_url": "https://github.com/example/project/issues/101"},
+     "html_url": "https://github.com/example/project/issues/101",
+     "created_at": "2026-11-20T09:00:00Z", "comments": 23},
     {"number": 102, "title": "Crash on startup since 2.3",
      "body": "Same as others report: black window then it closes.",
      "html_url": "https://github.com/example/project/issues/102"},
@@ -39,7 +41,8 @@ SAMPLE_ISSUES = [
     {"number": 106, "title": "Sync fails with 500 error when file is over 10MB",
      "body": "Uploading anything larger than 10MB returns a 500 error and "
              "the file never appears on other devices.",
-     "html_url": "https://github.com/example/project/issues/106"},
+     "html_url": "https://github.com/example/project/issues/106",
+     "created_at": "2026-12-01T09:00:00Z", "comments": 14},
 ]
 
 
@@ -64,6 +67,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply-labels", action="store_true",
                         help="write the suggested labels back to GitHub "
                              "(needs GITHUB_TOKEN with issues write access)")
+    parser.add_argument("--digest", action="store_true",
+                        help="print the weekly maintainer digest instead "
+                             "of the full triage report")
+    parser.add_argument("--replies", action="store_true",
+                        help="append a suggested first reply per issue")
+    parser.add_argument("--html", action="store_true",
+                        help="print a standalone HTML report")
     parser.add_argument("--json", action="store_true",
                         help="print JSON instead of the Markdown report")
     parser.add_argument("-o", "--output", metavar="FILE",
@@ -102,8 +112,21 @@ def main(argv: list[str] | None = None) -> int:
             apply_labels(args.repo, r["number"], r["labels"])
         print(f"labels applied to {len(results)} issues", file=sys.stderr)
 
-    output = (json.dumps(results, indent=2, ensure_ascii=False)
-              if args.json else render_markdown(results, repo_label))
+    if args.replies:
+        for r in results:
+            r["suggested_reply"] = suggested_reply(r)
+    if args.json:
+        output = json.dumps(results, indent=2, ensure_ascii=False)
+    elif args.digest:
+        output = weekly_digest(results, issues, repo_label)
+    elif args.html:
+        output = render_html(results, repo_label)
+    else:
+        output = render_markdown(results, repo_label)
+        if args.replies:
+            output += "\n## Suggested first replies\n\n" + "\n\n".join(
+                f"**#{r['number']}** — {r['suggested_reply']}"
+                for r in results) + "\n"
     if args.output:
         Path(args.output).write_text(output + "\n")
         print(f"wrote {args.output} ({len(results)} issues)", file=sys.stderr)
