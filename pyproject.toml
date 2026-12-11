@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grok-issue-triage"
+version = "0.1.0"
+description = "Let Grok do the first pass over your GitHub issues: category, priority, labels, duplicates, one-line summaries."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+grok-issue-triage = "grok_issue_triage.cli:main"
+
+[tool.setuptools]
+packages = ["grok_issue_triage"]
