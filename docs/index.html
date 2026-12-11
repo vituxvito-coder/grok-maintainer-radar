@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>grok-issue-triage — Grok reads your issues so you don't have to</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         margin: 0; background: #0d1117; color: #e6edf3; line-height: 1.6; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  h1 { font-size: 2rem; margin-bottom: 4px; }
+  .tag { color: #8b949e; font-size: 1.1rem; margin-top: 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+        padding: 16px; overflow-x: auto; font-size: .9rem; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+          padding: 16px 20px; margin: 16px 0; }
+  .label { background: #1f6feb33; color: #79c0ff; border-radius: 999px;
+           padding: 1px 8px; font-size: .8rem; }
+  a { color: #79c0ff; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>grok-issue-triage</h1>
+  <p class="tag">Let Grok do the first pass over your GitHub issues:
+  category, priority, labels, duplicates, one-line summaries.</p>
+
+  <h2>Try the demo (no key needed)</h2>
+  <pre>git clone https://github.com/vituxvito-coder/grok-issue-triage
+cd grok-issue-triage
+python3 -m grok_issue_triage --demo</pre>
+
+  <h2>Run it on a real repo with Grok</h2>
+  <pre>export XAI_API_KEY=xai-...   # from https://console.x.ai
+python3 -m grok_issue_triage owner/repo --apply-labels</pre>
+
+  <h2>What the report looks like</h2>
+  <div class="card">
+    <p><strong>Handle first</strong></p>
+    <ul>
+      <li>🔴 <strong>P0</strong> #101 App crashes on startup after v2.3 update.
+        <span class="label">bug</span> <span class="label">priority:high</span></li>
+      <li>🔴 <strong>P0</strong> #102 Crash on startup since 2.3.
+        <span class="label">bug</span> <span class="label">duplicate</span> ⤴ dup of #101</li>
+      <li>🟠 <strong>P1</strong> #106 Sync fails with 500 error when file is over 10MB.
+        <span class="label">bug</span> <span class="label">priority:high</span></li>
+    </ul>
+    <p>Full sample: <a href="https://github.com/vituxvito-coder/grok-issue-triage/blob/main/examples/sample-report.md">examples/sample-report.md</a></p>
+  </div>
+
+  <p>Zero dependencies, Python 3.10+ standard library only, MIT licensed.
+  Source: <a href="https://github.com/vituxvito-coder/grok-issue-triage">github.com/vituxvito-coder/grok-issue-triage</a></p>
+</main>
+</body>
+</html>
