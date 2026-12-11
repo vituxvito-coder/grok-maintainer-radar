@@ -1,128 +1,159 @@
-# grok-issue-triage
+# grok-maintainer-radar
 
-**Let Grok do the first pass over your GitHub issues, so maintainers don't have to.**
+**A radar for open-source maintainers, powered by Grok. It doesn't just
+label your issues — it tells you which ones are about to hurt.**
 
-A popular repo gets a flood of issues every day: bugs, feature requests,
-questions, duplicates. A maintainer has to read every one, classify it, label
-it, and guess what matters most. `grok-issue-triage` hands that first pass to
-[Grok](https://x.ai): for every open issue it decides
+Every maintainer knows the feeling: 200 open issues, a few are on fire, some
+are duplicates, some have been silently rotting for a month, and one thread
+is heating up into a pile-on. Sorting that out by hand eats the exact hours
+you wanted to spend building.
 
-- **Category** — bug / feature / question / docs / other
-- **Priority** — P0 (crash, data loss, security) down to P3 (nice-to-have)
-- **Labels** — ready to apply back to GitHub with one flag
-- **Duplicates** — which earlier issue this one repeats
-- **Summary** — one sentence you can scan in 3 seconds
+`grok-maintainer-radar` hands the reading to [Grok](https://x.ai) and gives
+you back decisions:
 
-…and prints a single ranked report: what to handle first, and what you can
-close as a duplicate after a glance.
+- **Triage** — category (bug / feature / question / docs), priority
+  (P0 crash-and-data-loss down to P3 nice-to-have), suggested labels,
+  duplicate detection, one-line summary per issue.
+- **Backlog risk radar** — age × silence × priority scored 0–100, so a P1
+  that arrived on a busy day can't rot unnoticed for a month.
+- **Heat detection** — comment volume plus frustrated language flags the
+  threads that need a human reply *before* they turn into a pile-on.
+- **Suggested first replies** — a sendable draft per issue, including the
+  polite duplicate-closure message, instead of typing it the 100th time.
+- **Weekly digest** — the whole backlog on one page: urgent, stale,
+  heating up, closable duplicates.
+- **GitHub Action included** — schedule the digest weekly and read it in
+  your workflow summary; optionally write labels back automatically.
 
-[![CI](https://github.com/vituxvito-coder/grok-issue-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/vituxvito-coder/grok-issue-triage/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![Tests](https://img.shields.io/badge/tests-12%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
 
 ```bash
-git clone https://github.com/vituxvito-coder/grok-issue-triage
-cd grok-issue-triage
-python3 -m grok_issue_triage --demo
+git clone https://github.com/vituxvito-coder/grok-maintainer-radar
+cd grok-maintainer-radar
+python3 -m grok_issue_triage --demo --digest
 ```
-
-Output (full sample in [`examples/sample-report.md`](examples/sample-report.md)):
 
 ```markdown
-# Issue triage — example/project (demo data)
+# Maintainer radar — weekly digest for example/project (demo data)
 
-6 open issues triaged by `offline-heuristic`. bug: 3 · docs: 1 · feature: 1 ·
-question: 1 · P0: 2 · P1: 1 · P2: 2 · P3: 1 · duplicates: 1
+Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **0** ·
+heating up: **2** · closable duplicates: **1**
 
-## Handle first
+## Highest backlog risk (don't let these rot)
 
-- 🔴 **P0** #101 App crashes on startup after v2.3 update. `bug` `priority:high`
-- 🔴 **P0** #102 Crash on startup since 2.3. `bug` `duplicate` ⤴ dup of #101
-- 🟠 **P1** #106 Sync fails with 500 error when file is over 10MB. `bug`
+- **79.2** (critical) #101 App crashes on startup after v2.3 update. — P0, 21d old, 23 comments
+- **53.4** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 10d old, 14 comments
+
+## Heating up — reply before it piles on
+
+- 🔥 heat 70 #101 App crashes on startup after v2.3 update.
+- 🔥 heat 66 #106 Sync fails with 500 error when file is over 10MB.
+
+## Close as duplicate (one glance each)
+
+- #102 → #101 Crash on startup since 2.3
 ```
 
-There's also a static demo page in [`docs/index.html`](docs/index.html).
+Static demo page: [`docs/index.html`](docs/index.html) ·
+Sample report: [`examples/sample-report.md`](examples/sample-report.md) ·
+Sample digest: [`examples/sample-digest.md`](examples/sample-digest.md)
 
-## Use it on a real repo with Grok
+## Run it on a real repo with Grok
 
 ```bash
 export XAI_API_KEY=xai-...        # from https://console.x.ai
-python3 -m grok_issue_triage owner/repo
+python3 -m grok_issue_triage owner/repo            # ranked triage report
+python3 -m grok_issue_triage owner/repo --digest   # weekly radar digest
+python3 -m grok_issue_triage owner/repo --replies  # + suggested first replies
+python3 -m grok_issue_triage owner/repo --html -o radar.html
+python3 -m grok_issue_triage owner/repo --json     # machine-readable
 ```
 
-That fetches the repo's open issues from the GitHub API and sends each one to
-the Grok API (`POST https://api.x.ai/v1/chat/completions`, model `grok-4` by
-default, override with `--model` or `GROK_MODEL`), asking for strict JSON:
-category, priority, labels, duplicate pointer, one-line summary, confidence.
-Earlier issues are included in the prompt so duplicates point backwards to
-the original report.
+Each issue goes to the Grok API (`POST https://api.x.ai/v1/chat/completions`,
+model `grok-4` by default, `--model` / `GROK_MODEL` to change) with the
+earlier open issues in context, so duplicates point backwards to the
+canonical report. Replies are strict JSON, validated against the schema
+before they reach your report.
 
-More options:
+Write labels back (needs `GITHUB_TOKEN` with issues write access):
 
 ```bash
-# write the suggested labels back to GitHub (needs GITHUB_TOKEN)
 GITHUB_TOKEN=ghp_... python3 -m grok_issue_triage owner/repo --apply-labels
-
-# machine-readable output, or save the report
-python3 -m grok_issue_triage owner/repo --json
-python3 -m grok_issue_triage owner/repo -o triage-report.md
-
-# triage a local export instead of calling GitHub
-python3 -m grok_issue_triage --from-json issues.json
 ```
 
-Or install it: `pip install .` gives you the `grok-issue-triage` command.
+## Or let GitHub Actions run it weekly
+
+```yaml
+# .github/workflows/radar.yml in your repo
+name: Maintainer radar
+on:
+  schedule:
+    - cron: "0 9 * * 1"   # Mondays 09:00 UTC
+  workflow_dispatch:
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: vituxvito-coder/grok-maintainer-radar@main
+        with:
+          xai-api-key: ${{ secrets.XAI_API_KEY }}
+          apply-labels: "true"
+```
+
+The digest lands in the workflow run summary every Monday.
 
 ## Two engines, one schema
 
 | Engine | When | How |
 |---|---|---|
-| `grok` | `XAI_API_KEY` is set (default) | Grok reads title + body, returns strict JSON |
-| `offline` | `--demo`, tests, CI, no key | deterministic keyword heuristic + title-overlap duplicate detection |
+| `grok` | `XAI_API_KEY` set (default) | Grok reads title + body, returns strict JSON |
+| `offline` | `--demo`, tests, CI, no key | deterministic heuristic + title-overlap duplicate detection |
 
-The offline engine exists so the demo and the test suite run anywhere with
-zero setup. It is a fallback, not a replacement for the model — the whole
-point of the tool is that Grok understands "black window then it closes" is
-the same crash as #101, and a keyword list doesn't.
+The offline engine exists so the demo and tests run anywhere with zero
+setup. It is a fallback, not the point: the point is that Grok understands
+"black window then it closes" is the same crash as #101, and that a thread
+full of "any update???" needs a reply today — a keyword list only
+approximates that.
 
 ## Design choices
 
-- **Zero dependencies.** Python 3.10+ standard library only — clone and run.
-- **Read-only by default.** Labels are only written with `--apply-labels`.
-- **Oldest first.** Issues are triaged in creation order so a duplicate
-  always points at the earlier, canonical report.
-- **Tolerant parsing.** Model replies are parsed even if wrapped in markdown
-  fences or prose; categories/priorities are validated against the schema
-  before they reach the report.
-- **Secrets stay in env vars.** `XAI_API_KEY` and `GITHUB_TOKEN` are read
-  from the environment, never from files or arguments.
+- **Zero dependencies.** Python 3.10+ standard library only.
+- **Read-only by default.** Labels are written only with `--apply-labels`.
+- **Oldest first**, so duplicates always point at the earlier report.
+- **Tolerant parsing** of model JSON (fences/prose), strict schema after.
+- **Secrets in env vars only** — `XAI_API_KEY`, `GITHUB_TOKEN`.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -v   # 12 tests
 ```
 
-7 tests cover category/priority classification, duplicate detection,
-JSON parsing tolerance, and report ranking. CI runs them on Python 3.10
-and 3.12 plus a demo smoke test.
+Classification, duplicate detection, JSON parsing, report ranking, backlog
+risk scoring, heat detection, suggested replies, digest sections.
 
 ## Roadmap
 
-- [ ] GitHub Action wrapper: triage new issues on `issues: opened`
-- [ ] Batch mode: one Grok call for N issues to cut latency and cost
-- [ ] Suggested first reply draft for questions and duplicates
-- [ ] `--since` incremental runs with a local state file
+- [ ] Batch mode: one Grok call for N issues (latency + cost)
+- [ ] Grok-drafted replies in the maintainer's own voice (learned from
+      past comments)
+- [ ] PR radar: stale reviews, failing-CI clusters, merge-risk flags
+- [ ] Release-notes draft generated from closed issues each week
 
-## Why Grok
+## Why I'm building this on Grok
 
-Triage is a reading-comprehension job at volume: long, messy, duplicate-heavy
-text where the answer has to come back as clean structured data. That's
-exactly the shape of work I want to build more of on Grok — this repo is the
-first piece, and the roadmap above is where it goes next.
+Maintainer work is reading-comprehension at volume: long, messy,
+duplicate-heavy, emotionally loaded text that has to come back as clean
+decisions. I maintain projects myself and I want an assistant that reads
+the whole backlog every week and only surfaces what needs *me*. This repo
+is that tool, built in the open, and the roadmap is where it goes next.
 
 ## License
 
