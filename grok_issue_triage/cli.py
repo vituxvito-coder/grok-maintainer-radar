@@ -62,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto = Grok if XAI_API_KEY is set, else offline")
     parser.add_argument("--model", default=DEFAULT_MODEL,
                         help=f"Grok model id (default: {DEFAULT_MODEL})")
+    parser.add_argument("--batch", type=int, default=1, metavar="N",
+                        help="issues per Grok API call (default 1; try 20 "
+                             "for large backlogs)")
     parser.add_argument("--limit", type=int, default=50,
                         help="max open issues to triage (default: 50)")
     parser.add_argument("--apply-labels", action="store_true",
@@ -99,7 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        results = triage_issues(issues, engine=engine, model=args.model)
+        results = triage_issues(issues, engine=engine, model=args.model,
+                                batch_size=max(1, args.batch))
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
