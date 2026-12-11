@@ -1,0 +1,90 @@
+[
+  {
+    "number": 101,
+    "title": "App crashes on startup after v2.3 update",
+    "url": "https://github.com/example/project/issues/101",
+    "category": "bug",
+    "priority": "P0",
+    "labels": [
+      "bug",
+      "priority:high"
+    ],
+    "duplicate_of": null,
+    "summary": "App crashes on startup after v2.3 update.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  },
+  {
+    "number": 102,
+    "title": "Crash on startup since 2.3",
+    "url": "https://github.com/example/project/issues/102",
+    "category": "bug",
+    "priority": "P0",
+    "labels": [
+      "bug",
+      "duplicate",
+      "priority:high"
+    ],
+    "duplicate_of": 101,
+    "summary": "Crash on startup since 2.3.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  },
+  {
+    "number": 103,
+    "title": "Feature request: dark mode for the dashboard",
+    "url": "https://github.com/example/project/issues/103",
+    "category": "feature",
+    "priority": "P2",
+    "labels": [
+      "feature"
+    ],
+    "duplicate_of": null,
+    "summary": "Feature request: dark mode for the dashboard.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  },
+  {
+    "number": 104,
+    "title": "How do I export my data to CSV?",
+    "url": "https://github.com/example/project/issues/104",
+    "category": "question",
+    "priority": "P3",
+    "labels": [
+      "question"
+    ],
+    "duplicate_of": null,
+    "summary": "How do I export my data to CSV?.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  },
+  {
+    "number": 105,
+    "title": "Typo in README installation section",
+    "url": "https://github.com/example/project/issues/105",
+    "category": "docs",
+    "priority": "P2",
+    "labels": [
+      "docs"
+    ],
+    "duplicate_of": null,
+    "summary": "Typo in README installation section.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  },
+  {
+    "number": 106,
+    "title": "Sync fails with 500 error when file is over 10MB",
+    "url": "https://github.com/example/project/issues/106",
+    "category": "bug",
+    "priority": "P1",
+    "labels": [
+      "bug",
+      "priority:high"
+    ],
+    "duplicate_of": null,
+    "summary": "Sync fails with 500 error when file is over 10MB.",
+    "confidence": 0.55,
+    "engine": "offline-heuristic"
+  }
+]
