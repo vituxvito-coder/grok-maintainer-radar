@@ -22,12 +22,15 @@ you back decisions:
   polite duplicate-closure message, instead of typing it the 100th time.
 - **Weekly digest** — the whole backlog on one page: urgent, stale,
   heating up, closable duplicates.
+- **Batch mode** — `--batch 20` sends 20 issues per Grok call for large
+  backlogs, with automatic per-issue fallback if a batch response
+  doesn't parse.
 - **GitHub Action included** — schedule the digest weekly and read it in
   your workflow summary; optionally write labels back automatically.
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Tests](https://img.shields.io/badge/tests-12%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-14%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
