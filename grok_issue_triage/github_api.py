@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 API = "https://api.github.com"
 
@@ -16,7 +18,7 @@ API = "https://api.github.com"
 def _request(path: str, method: str = "GET", body: dict | None = None):
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "grok-issue-triage",
+        "User-Agent": "grok-maintainer-radar",
     }
     token = os.environ.get("GITHUB_TOKEN")
     if token:
@@ -50,11 +52,128 @@ def fetch_open_issues(repo: str, limit: int = 50) -> list[dict]:
                 "body": item.get("body") or "",
                 "html_url": item["html_url"],
                 "labels": [label["name"] for label in item.get("labels", [])],
+                "created_at": item.get("created_at"),
+                "comments": item.get("comments", 0),
             })
             if len(issues) >= limit:
                 break
         page += 1
     return issues
+
+
+def _optional(path: str):
+    """GET that returns None instead of raising (best-effort enrichment)."""
+    try:
+        return _request(path)
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return None
+
+
+def _pr_checks(repo: str, sha: str) -> list[dict]:
+    """Check runs + legacy commit statuses for a head SHA, unified.
+
+    Actions report through check-runs; older CI (Travis, Circle, ...)
+    reports through commit statuses. The radar clusters failures by
+    name, so both sources land in one ``{name, status, conclusion}``
+    shape. A name present in both keeps the check-run entry.
+    """
+    checks: dict[str, dict] = {}
+    combined = _optional(f"/repos/{repo}/commits/{sha}/status")
+    for status in (combined or {}).get("statuses", []):
+        state = status.get("state") or ""
+        checks[status["context"]] = {
+            "name": status["context"],
+            "status": "completed" if state != "pending" else "pending",
+            "conclusion": {"success": "success", "failure": "failure",
+                           "error": "error"}.get(state),
+        }
+    for page in range(1, 4):  # up to 300 check runs; monorepos have many
+        runs = _optional(
+            f"/repos/{repo}/commits/{sha}/check-runs"
+            f"?per_page=100&page={page}")
+        batch = (runs or {}).get("check_runs", [])
+        for run in batch:
+            checks[run["name"]] = {"name": run["name"],
+                                   "status": run.get("status"),
+                                   "conclusion": run.get("conclusion")}
+        if len(batch) < 100:
+            break
+    return sorted(checks.values(), key=lambda c: c["name"])
+
+
+def _pr_review_state(repo: str, number: int) -> tuple[str | None, str | None]:
+    """(latest decisive review state, last review timestamp).
+
+    The decisive state is the newest APPROVED / CHANGES_REQUESTED
+    review; plain comments update the activity timestamp without
+    deciding anything, and dismissed reviews decide nothing either.
+    """
+    reviews = []
+    for page in range(1, 6):  # oldest first; the latest review decides
+        batch = _optional(
+            f"/repos/{repo}/pulls/{number}/reviews"
+            f"?per_page=100&page={page}") or []
+        reviews.extend(batch)
+        if len(batch) < 100:
+            break
+    decisive = None
+    last_at = None
+    for review in reviews:
+        state = (review.get("state") or "").upper()
+        if state == "DISMISSED":
+            continue
+        if review.get("submitted_at"):
+            last_at = review["submitted_at"]
+        if state in ("APPROVED", "CHANGES_REQUESTED"):
+            decisive = state
+    return decisive, last_at
+
+
+def _enrich_pr(repo: str, item: dict) -> dict:
+    review_state, last_review_at = _pr_review_state(repo, item["number"])
+    sha = (item.get("head") or {}).get("sha")
+    return {
+        "number": item["number"],
+        "title": item["title"],
+        "html_url": item["html_url"],
+        "author": (item.get("user") or {}).get("login", ""),
+        "draft": bool(item.get("draft")),
+        "created_at": item.get("created_at"),
+        "updated_at": item.get("updated_at"),
+        "labels": [label["name"] for label in item.get("labels", [])],
+        "requested_reviewers": [
+            r["login"] for r in item.get("requested_reviewers", [])],
+        "latest_review_state": review_state,
+        "last_review_at": last_review_at,
+        "checks": _pr_checks(repo, sha) if sha else [],
+    }
+
+
+def fetch_open_prs(repo: str, limit: int = 50) -> list[dict]:
+    """Open PRs for ``owner/name``, oldest first, with radar enrichment.
+
+    Each PR carries its latest decisive review state, last review
+    activity, requested reviewers, and unified check results -- the
+    inputs :mod:`grok_issue_triage.pr_radar` scores. Enrichment is
+    best-effort: a failed reviews/checks call degrades to "unknown"
+    for that PR instead of sinking the whole digest. Enrichment calls
+    run 8-wide; sequential per-PR calls make a 50-PR digest crawl.
+    """
+    items: list[dict] = []
+    page = 1
+    while len(items) < limit:
+        batch = _request(
+            f"/repos/{repo}/pulls?state=open&sort=created&direction=asc"
+            f"&per_page=100&page={page}")
+        if not batch:
+            break
+        items.extend(batch)
+        page += 1
+    items = items[:limit]
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return list(pool.map(lambda item: _enrich_pr(repo, item), items))
 
 
 def apply_labels(repo: str, number: int, labels: list[str]) -> None:
