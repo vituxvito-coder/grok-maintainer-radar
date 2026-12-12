@@ -3,6 +3,7 @@
 Examples:
     grok-issue-triage owner/repo                 # Grok engine (XAI_API_KEY)
     grok-issue-triage owner/repo --apply-labels  # also write labels back
+    grok-issue-triage owner/repo --digest        # digest incl. PR radar
     grok-issue-triage --demo                     # sample data, no key needed
     grok-issue-triage --from-json issues.json    # triage a local export
 """
@@ -12,10 +13,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .github_api import apply_labels, fetch_open_issues
+from .github_api import apply_labels, fetch_open_issues, fetch_open_prs
+from .pr_radar import pr_staleness, render_pr_section
 from .radar import suggested_reply, weekly_digest
 from .report import render_html, render_markdown
 from .triage import DEFAULT_MODEL, triage_issues
@@ -46,6 +49,51 @@ SAMPLE_ISSUES = [
 ]
 
 
+def sample_prs(now: datetime | None = None) -> list[dict]:
+    """Demo PRs with dates relative to today, so the demo digest shows
+    the same stale/ready/failing mix whenever it is run: one PR nobody
+    has reviewed in 16 days, one approved-and-green rotting unmerged,
+    and one flaky check failing across three PRs at once."""
+    now = now or datetime.now(timezone.utc)
+
+    def days_ago(days: float) -> str:
+        return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def pr(number, title, author, created, reviewers=(), review=None,
+           reviewed=None, checks=(), draft=False):
+        return {"number": number, "title": title,
+                "html_url": f"https://github.com/example/project/pull/{number}",
+                "author": author, "draft": draft,
+                "created_at": days_ago(created),
+                "requested_reviewers": list(reviewers),
+                "latest_review_state": review,
+                "last_review_at": days_ago(reviewed) if reviewed else None,
+                "checks": [{"name": name, "status": "completed",
+                            "conclusion": conclusion}
+                           for name, conclusion in checks]}
+
+    flaky = ("ci / integration (windows)", "failure")
+    green = (("ci / unit", "success"),)
+    return [
+        pr(201, "Fix startup crash on Windows", "new-contributor", 16,
+           checks=green),
+        pr(202, "Add dark mode toggle", "regular", 9,
+           reviewers=("maintainer",), review="APPROVED", reviewed=6,
+           checks=green),
+        pr(203, "Bump sync chunk size to 16MB", "regular", 5,
+           reviewers=("maintainer",), checks=(flaky,)),
+        pr(204, "Document the CSV export endpoint", "docs-fan", 3,
+           reviewers=("maintainer",), review="CHANGES_REQUESTED",
+           reviewed=2, checks=green),
+        pr(205, "WIP: rewrite the sync engine", "maintainer", 12,
+           checks=(flaky,), draft=True),
+        pr(206, "Pin flaky integration test retries", "ci-helper", 1,
+           reviewers=("maintainer",), checks=(flaky,)),
+        pr(207, "Update the CI cache key", "ci-helper", 2,
+           reviewers=("maintainer",), checks=(flaky,)),
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="grok-issue-triage",
@@ -73,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--digest", action="store_true",
                         help="print the weekly maintainer digest instead "
                              "of the full triage report")
+    parser.add_argument("--prs", action="store_true",
+                        help="include the PR radar (stale reviews, "
+                             "failing-CI clusters); on by default "
+                             "with --digest")
+    parser.add_argument("--no-prs", action="store_true",
+                        help="leave the PR radar out of the digest")
     parser.add_argument("--replies", action="store_true",
                         help="append a suggested first reply per issue")
     parser.add_argument("--html", action="store_true",
@@ -85,19 +139,33 @@ def main(argv: list[str] | None = None) -> int:
                         version=f"grok-issue-triage {__version__}")
     args = parser.parse_args(argv)
 
+    include_prs = (args.prs or args.digest) and not args.no_prs
+    prs: list[dict] | None = None
     if args.demo:
         issues, repo_label = SAMPLE_ISSUES, "example/project (demo data)"
         engine = "offline" if args.engine == "auto" else args.engine
+        if include_prs:
+            prs = sample_prs()
     elif args.from_json:
-        issues = json.loads(Path(args.from_json).read_text())
+        payload = json.loads(Path(args.from_json).read_text())
+        if isinstance(payload, dict):  # {"issues": [...], "pull_requests": [...]}
+            issues = payload.get("issues", [])
+            if include_prs:
+                prs = payload.get("pull_requests", [])
+        else:  # plain issue list, as before
+            issues = payload
+            if include_prs:
+                prs = []
         repo_label, engine = args.repo or "local export", args.engine
     elif args.repo:
         issues = fetch_open_issues(args.repo, limit=args.limit)
+        if include_prs:
+            prs = fetch_open_prs(args.repo, limit=args.limit)
         repo_label, engine = args.repo, args.engine
     else:
         parser.error("give a repo (owner/name), --demo, or --from-json FILE")
 
-    if not issues:
+    if not issues and not prs:
         print("No open issues. Nothing to triage. 🎉")
         return 0
 
@@ -120,13 +188,21 @@ def main(argv: list[str] | None = None) -> int:
         for r in results:
             r["suggested_reply"] = suggested_reply(r)
     if args.json:
-        output = json.dumps(results, indent=2, ensure_ascii=False)
+        if prs is None:  # unchanged shape for existing consumers
+            output = json.dumps(results, indent=2, ensure_ascii=False)
+        else:
+            output = json.dumps(
+                {"issues": results,
+                 "pull_requests": [pr_staleness(pr) for pr in prs]},
+                indent=2, ensure_ascii=False)
     elif args.digest:
-        output = weekly_digest(results, issues, repo_label)
+        output = weekly_digest(results, issues, repo_label, prs=prs)
     elif args.html:
         output = render_html(results, repo_label)
     else:
         output = render_markdown(results, repo_label)
+        if prs is not None:
+            output += "\n" + "\n".join(render_pr_section(prs)) + "\n"
         if args.replies:
             output += "\n## Suggested first replies\n\n" + "\n\n".join(
                 f"**#{r['number']}** — {r['suggested_reply']}"
