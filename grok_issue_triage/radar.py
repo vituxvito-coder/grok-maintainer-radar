@@ -100,7 +100,11 @@ def suggested_reply(result: dict) -> str:
 
 
 def weekly_digest(results: list[dict], issues: list[dict], repo: str,
-                  now: datetime | None = None) -> str:
+                  now: datetime | None = None,
+                  prs: list[dict] | None = None) -> str:
+    """One-page digest. Pass ``prs`` to embed the PR radar section;
+    ``None`` (the default) keeps the issue-only digest byte-identical
+    for existing consumers."""
     now = now or datetime.now(timezone.utc)
     by_number = {i["number"]: i for i in issues}
     risks = sorted((backlog_risk(r, by_number[r["number"]], now)
@@ -137,6 +141,9 @@ def weekly_digest(results: list[dict], issues: list[dict], repo: str,
         lines += ["", "## Close as duplicate (one glance each)", ""]
         for r in dupes:
             lines.append(f"- #{r['number']} → #{r['duplicate_of']} {r['title']}")
+    if prs is not None:
+        from .pr_radar import render_pr_section
+        lines += [""] + render_pr_section(prs, now)
     lines += [
         "",
         "---",
