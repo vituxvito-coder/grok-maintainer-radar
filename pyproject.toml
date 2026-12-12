@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "grok-issue-triage"
-version = "0.1.0"
-description = "Let Grok do the first pass over your GitHub issues: category, priority, labels, duplicates, one-line summaries."
+name = "grok-maintainer-radar"
+version = "0.2.0"
+description = "A radar for open-source maintainers, powered by Grok: issue triage, backlog risk, heat detection, PR radar, suggested replies, weekly digest."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
