@@ -18,6 +18,10 @@ you back decisions:
   that arrived on a busy day can't rot unnoticed for a month.
 - **Heat detection** — comment volume plus frustrated language flags the
   threads that need a human reply *before* they turn into a pile-on.
+- **PR radar** — every open PR labelled by who it is waiting on
+  (reviewer / author / CI / nobody, it's approved and green), review
+  staleness scored 0–100, and failing checks clustered by name across
+  PRs, so one broken job doesn't read as twelve broken contributions.
 - **Suggested first replies** — a sendable draft per issue, including the
   polite duplicate-closure message, instead of typing it the 100th time.
 - **Weekly digest** — the whole backlog on one page: urgent, stale,
@@ -30,7 +34,7 @@ you back decisions:
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Tests](https://img.shields.io/badge/tests-14%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-28%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
@@ -49,8 +53,8 @@ heating up: **2** · closable duplicates: **1**
 
 ## Highest backlog risk (don't let these rot)
 
-- **79.2** (critical) #101 App crashes on startup after v2.3 update. — P0, 21d old, 23 comments
-- **53.4** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 10d old, 14 comments
+- **79.5** (critical) #101 App crashes on startup after v2.3 update. — P0, 22d old, 23 comments
+- **53.7** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 11d old, 14 comments
 
 ## Heating up — reply before it piles on
 
@@ -60,6 +64,19 @@ heating up: **2** · closable duplicates: **1**
 ## Close as duplicate (one glance each)
 
 - #102 → #101 Crash on startup since 2.3
+
+## Pull requests — who is waiting on whom
+
+Open PRs: **7** · waiting on review: **1** (1 stale ≥7d) · ready to merge: **1** · failing CI: **3** · waiting on author: **1** · drafts: **1**
+
+### Stale waits (longest silence first)
+
+- **63.2** (high) #201 Fix startup crash on Windows — waiting on review, 16d · no review yet; no reviewer requested
+- **53.0** (high) #202 Add dark mode toggle — waiting on merge, 6d · approved and green, waiting to merge
+
+### Failing CI, clustered by check
+
+- `ci / integration (windows)` failing on 3 PR(s): #203, #206, #207 — one broken job, not 3 broken PRs
 ```
 
 Static demo page: [`docs/index.html`](docs/index.html) ·
@@ -71,7 +88,8 @@ Sample digest: [`examples/sample-digest.md`](examples/sample-digest.md)
 ```bash
 export XAI_API_KEY=xai-...        # from https://console.x.ai
 python3 -m grok_issue_triage owner/repo            # ranked triage report
-python3 -m grok_issue_triage owner/repo --digest   # weekly radar digest
+python3 -m grok_issue_triage owner/repo --digest   # weekly digest, PR radar included
+python3 -m grok_issue_triage owner/repo --prs      # add PR radar to the report / JSON
 python3 -m grok_issue_triage owner/repo --replies  # + suggested first replies
 python3 -m grok_issue_triage owner/repo --html -o radar.html
 python3 -m grok_issue_triage owner/repo --json     # machine-readable
@@ -82,6 +100,13 @@ model `grok-4` by default, `--model` / `GROK_MODEL` to change) with the
 earlier open issues in context, so duplicates point backwards to the
 canonical report. Replies are strict JSON, validated against the schema
 before they reach your report.
+
+The digest includes the PR radar by default (`--no-prs` leaves it out);
+`--prs` adds it to the plain report, and to `--json` as a
+`pull_requests` array alongside `issues` (plain `--json` keeps its
+original list shape). PR scoring is deterministic — review state, check
+runs and legacy commit statuses from the GitHub API, no Grok call — so
+it costs nothing per PR beyond the API reads.
 
 Write labels back (needs `GITHUB_TOKEN` with issues write access):
 
@@ -132,22 +157,27 @@ approximates that.
 - **Oldest first**, so duplicates always point at the earlier report.
 - **Tolerant parsing** of model JSON (fences/prose), strict schema after.
 - **Secrets in env vars only** — `XAI_API_KEY`, `GITHUB_TOKEN`.
+- **Deterministic where Grok adds nothing.** PR staleness and CI
+  clustering are arithmetic over API state, so they run free and
+  identically in demo, tests, and production.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 12 tests
+python3 -m unittest discover -s tests -v   # 28 tests
 ```
 
 Classification, duplicate detection, JSON parsing, report ranking, backlog
-risk scoring, heat detection, suggested replies, digest sections.
+risk scoring, heat detection, suggested replies, digest sections, PR
+waiting-on states, review-staleness scoring, failing-CI clustering, and
+the GitHub enrichment parsing behind them.
 
 ## Roadmap
 
-- [ ] Batch mode: one Grok call for N issues (latency + cost)
+- [x] Batch mode: one Grok call for N issues (latency + cost)
 - [ ] Grok-drafted replies in the maintainer's own voice (learned from
       past comments)
-- [ ] PR radar: stale reviews, failing-CI clusters, merge-risk flags
+- [x] PR radar: stale reviews, failing-CI clusters, ready-to-merge flags
 - [ ] Release-notes draft generated from closed issues each week
 
 ## Why I'm building this on Grok
