@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "grok-maintainer-radar"
-version = "0.2.0"
+version = "0.3.0"
 description = "A radar for open-source maintainers, powered by Grok: issue triage, backlog risk, heat detection, PR radar, suggested replies, weekly digest."
 readme = "README.md"
 license = { text = "MIT" }

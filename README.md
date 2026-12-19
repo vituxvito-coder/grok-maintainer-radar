@@ -22,8 +22,10 @@ you back decisions:
   (reviewer / author / CI / nobody, it's approved and green), review
   staleness scored 0–100, and failing checks clustered by name across
   PRs, so one broken job doesn't read as twelve broken contributions.
-- **Suggested first replies** — a sendable draft per issue, including the
-  polite duplicate-closure message, instead of typing it the 100th time.
+- **Suggested first replies, in your voice** — a sendable draft per issue,
+  including the polite duplicate-closure message, written the way *you*
+  write: the tool learns your greeting, sign-off, length and punctuation
+  from your past comments instead of sounding like a bot.
 - **Weekly digest** — the whole backlog on one page: urgent, stale,
   heating up, closable duplicates.
 - **Batch mode** — `--batch 20` sends 20 issues per Grok call for large
@@ -34,7 +36,7 @@ you back decisions:
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Tests](https://img.shields.io/badge/tests-28%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-44%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
@@ -91,6 +93,8 @@ python3 -m grok_issue_triage owner/repo            # ranked triage report
 python3 -m grok_issue_triage owner/repo --digest   # weekly digest, PR radar included
 python3 -m grok_issue_triage owner/repo --prs      # add PR radar to the report / JSON
 python3 -m grok_issue_triage owner/repo --replies  # + suggested first replies
+python3 -m grok_issue_triage owner/repo --voice    # replies in your voice
+python3 -m grok_issue_triage --demo --replies --voice   # see it, no key
 python3 -m grok_issue_triage owner/repo --html -o radar.html
 python3 -m grok_issue_triage owner/repo --json     # machine-readable
 ```
@@ -107,6 +111,39 @@ The digest includes the PR radar by default (`--no-prs` leaves it out);
 original list shape). PR scoring is deterministic — review state, check
 runs and legacy commit statuses from the GitHub API, no Grok call — so
 it costs nothing per PR beyond the API reads.
+
+### Replies in your voice
+
+`--voice` reads your own recent issue comments (repo owner by default,
+`--maintainer LOGIN` for org repos; or `--voice-file samples.json` /
+a text file with comments separated by `---` lines) and learns the
+profile deterministically: greeting, sign-off, typical length,
+contraction / emoji / exclamation / question rates, "I" vs "we".
+Bots, one-liners, quoted text and code fences don't count as voice,
+and with fewer than three usable comments it says so and leaves the
+plain templates alone rather than guessing.
+
+With a Grok key, Grok drafts each reply from the issue, the triage
+verdict, the profile and a few representative past comments as style
+examples (style only — the prompt forbids copying their facts; a
+duplicate draft that loses the canonical issue number is rejected).
+Offline, the template reply is restyled to the same profile. Either
+way the source is named per reply (`grok-voice` / `template-voice` /
+`template`), the learned profile is printed above the drafts and
+included in `--json` as `voice`, and nothing is ever posted for you —
+drafts wait for a human to read, edit and send.
+
+```markdown
+_voice: learned from 5 maintainer comments · concise (~27 words) ·
+opens with "Hey" (100%) · signs off "Cheers, Sam" · usually asks a
+question · no emoji · rarely uses "!"_
+
+**#102** — Hey — thanks for reporting — this is the same issue as
+#101, so I'm closing this one to keep the discussion in one place.
+Please follow #101 for updates.
+
+Cheers, Sam
+```
 
 Write labels back (needs `GITHUB_TOKEN` with issues write access):
 
@@ -164,18 +201,20 @@ approximates that.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 28 tests
+python3 -m unittest discover -s tests -v   # 44 tests
 ```
 
 Classification, duplicate detection, JSON parsing, report ranking, backlog
 risk scoring, heat detection, suggested replies, digest sections, PR
-waiting-on states, review-staleness scoring, failing-CI clustering, and
-the GitHub enrichment parsing behind them.
+waiting-on states, review-staleness scoring, failing-CI clustering, the
+GitHub enrichment parsing behind them, voice learning (greeting/sign-off
+detection, bot and quote filtering, sample selection), offline voice
+restyling, and Grok voice drafting with its quality-check fallback.
 
 ## Roadmap
 
 - [x] Batch mode: one Grok call for N issues (latency + cost)
-- [ ] Grok-drafted replies in the maintainer's own voice (learned from
+- [x] Grok-drafted replies in the maintainer's own voice (learned from
       past comments)
 - [x] PR radar: stale reviews, failing-CI clusters, ready-to-merge flags
 - [ ] Release-notes draft generated from closed issues each week

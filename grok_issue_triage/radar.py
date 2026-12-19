@@ -86,17 +86,28 @@ _REPLY_TEMPLATES = {
 }
 
 
-def suggested_reply(result: dict) -> str:
+def suggested_reply(result: dict, voice: dict | None = None) -> str:
+    """Template first reply; with a learned ``voice`` profile (see
+    :mod:`grok_issue_triage.voice`) the same substance is restyled to
+    the maintainer's greeting, sign-off, length and punctuation."""
     if result["duplicate_of"]:
-        return (f"Thanks for reporting — this is the same issue as "
-                f"#{result['duplicate_of']}, so I'm closing this one to "
-                f"keep the discussion in one place. Please follow "
-                f"#{result['duplicate_of']} for updates.")
+        reply = (f"Thanks for reporting — this is the same issue as "
+                 f"#{result['duplicate_of']}, so I'm closing this one to "
+                 f"keep the discussion in one place. Please follow "
+                 f"#{result['duplicate_of']} for updates.")
+        return _in_voice(reply, voice)
     reply = _REPLY_TEMPLATES[result["category"]]
     if result["priority"] == "P0":
         reply += (" This is on our urgent list — we'll update here as soon "
                   "as we have a fix or a workaround.")
-    return reply
+    return _in_voice(reply, voice)
+
+
+def _in_voice(reply: str, voice: dict | None) -> str:
+    if not voice:
+        return reply
+    from .voice import apply_voice
+    return apply_voice(reply, voice)
 
 
 def weekly_digest(results: list[dict], issues: list[dict], repo: str,

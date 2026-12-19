@@ -12,14 +12,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .github_api import apply_labels, fetch_open_issues, fetch_open_prs
+from .github_api import (apply_labels, fetch_maintainer_comments,
+                         fetch_open_issues, fetch_open_prs)
 from .pr_radar import pr_staleness, render_pr_section
-from .radar import suggested_reply, weekly_digest
+from .radar import weekly_digest
+from .voice import (describe_voice, draft_reply, learn_voice,
+                    select_voice_samples)
 from .report import render_html, render_markdown
 from .triage import DEFAULT_MODEL, triage_issues
 
@@ -47,6 +51,38 @@ SAMPLE_ISSUES = [
      "html_url": "https://github.com/example/project/issues/106",
      "created_at": "2026-12-01T09:00:00Z", "comments": 14},
 ]
+
+
+# Demo maintainer voice: short, "Hey —", contractions, no emoji,
+# signs off "Cheers, Sam". --demo --replies --voice drafts like this.
+SAMPLE_MAINTAINER_COMMENTS = [
+    "Hey — thanks for the report. Which version are you on, and does it "
+    "still happen with a fresh config? That'll tell us where to look.\n\n"
+    "Cheers, Sam",
+    "Hey, good catch. I can't reproduce it on macOS, so could you share "
+    "the exact steps? A tiny repro repo would be perfect.\n\nCheers, Sam",
+    "Hey — this one's a duplicate of the startup thread, so I'll close "
+    "it here and keep everything in one place. Please follow that one "
+    "for updates.\n\nCheers, Sam",
+    "Hey, thanks for suggesting this. What are you trying to do today "
+    "that it'd unblock? That helps me judge where it sits in the queue."
+    "\n\nCheers, Sam",
+    "Hey — docs fix is welcome as a small PR if you're up for it. "
+    "Otherwise I'll fold it into the next docs pass.\n\nCheers, Sam",
+]
+
+
+def load_voice_file(path: str) -> list:
+    """Voice samples from a local file: a JSON list of strings (or
+    comment dicts), or plain text with comments separated by a line
+    containing only ``---``."""
+    text = Path(path).read_text()
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return [chunk.strip() for chunk in text.split("\n---\n")
+                if chunk.strip()]
+    return payload if isinstance(payload, list) else []
 
 
 def sample_prs(now: datetime | None = None) -> list[dict]:
@@ -129,6 +165,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="leave the PR radar out of the digest")
     parser.add_argument("--replies", action="store_true",
                         help="append a suggested first reply per issue")
+    parser.add_argument("--voice", action="store_true",
+                        help="draft replies in the maintainer's own voice, "
+                             "learned from their past comments (implies "
+                             "--replies; drafts only, never posts)")
+    parser.add_argument("--maintainer", metavar="LOGIN",
+                        help="whose comments teach the voice "
+                             "(default: repo owner)")
+    parser.add_argument("--voice-file", metavar="FILE",
+                        help="learn the voice from local samples instead: "
+                             "JSON list, or text split by --- lines")
     parser.add_argument("--html", action="store_true",
                         help="print a standalone HTML report")
     parser.add_argument("--json", action="store_true",
@@ -140,12 +186,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     include_prs = (args.prs or args.digest) and not args.no_prs
+    want_voice = args.voice or bool(args.voice_file)
+    voice_comments: list = []
     prs: list[dict] | None = None
     if args.demo:
         issues, repo_label = SAMPLE_ISSUES, "example/project (demo data)"
         engine = "offline" if args.engine == "auto" else args.engine
         if include_prs:
             prs = sample_prs()
+        if want_voice:
+            voice_comments = SAMPLE_MAINTAINER_COMMENTS
     elif args.from_json:
         payload = json.loads(Path(args.from_json).read_text())
         if isinstance(payload, dict):  # {"issues": [...], "pull_requests": [...]}
@@ -156,11 +206,21 @@ def main(argv: list[str] | None = None) -> int:
             issues = payload
             if include_prs:
                 prs = []
+        if want_voice and isinstance(payload, dict):
+            voice_comments = payload.get("maintainer_comments", [])
         repo_label, engine = args.repo or "local export", args.engine
     elif args.repo:
         issues = fetch_open_issues(args.repo, limit=args.limit)
         if include_prs:
             prs = fetch_open_prs(args.repo, limit=args.limit)
+        if want_voice and not args.voice_file:
+            try:
+                voice_comments = fetch_maintainer_comments(
+                    args.repo, maintainer=args.maintainer)
+            except Exception as exc:  # voice is best-effort, triage isn't
+                print(f"warning: could not fetch maintainer comments "
+                      f"({exc}); replies stay plain templates",
+                      file=sys.stderr)
         repo_label, engine = args.repo, args.engine
     else:
         parser.error("give a repo (owner/name), --demo, or --from-json FILE")
@@ -184,17 +244,34 @@ def main(argv: list[str] | None = None) -> int:
             apply_labels(args.repo, r["number"], r["labels"])
         print(f"labels applied to {len(results)} issues", file=sys.stderr)
 
-    if args.replies:
+    voice_profile = None
+    if args.voice_file:
+        voice_comments = load_voice_file(args.voice_file)
+    if want_voice:
+        voice_profile = learn_voice(voice_comments)
+    if args.replies or want_voice:
+        profile = voice_profile or {"sample_count": 0, "usable": False}
+        samples = select_voice_samples(voice_comments)
+        issue_by_number = {i["number"]: i for i in issues}
+        use_grok = engine == "grok" or (
+            engine == "auto" and bool(os.environ.get("XAI_API_KEY")))
         for r in results:
-            r["suggested_reply"] = suggested_reply(r)
+            reply, source = draft_reply(
+                r, issue_by_number.get(r["number"], {}), profile, samples,
+                use_grok=use_grok, model=args.model)
+            r["suggested_reply"] = reply
+            r["reply_source"] = source
     if args.json:
-        if prs is None:  # unchanged shape for existing consumers
+        if prs is None and voice_profile is None:
+            # unchanged shape for existing consumers
             output = json.dumps(results, indent=2, ensure_ascii=False)
         else:
-            output = json.dumps(
-                {"issues": results,
-                 "pull_requests": [pr_staleness(pr) for pr in prs]},
-                indent=2, ensure_ascii=False)
+            payload = {"issues": results}
+            if prs is not None:
+                payload["pull_requests"] = [pr_staleness(pr) for pr in prs]
+            if voice_profile is not None:
+                payload["voice"] = voice_profile
+            output = json.dumps(payload, indent=2, ensure_ascii=False)
     elif args.digest:
         output = weekly_digest(results, issues, repo_label, prs=prs)
     elif args.html:
@@ -203,10 +280,14 @@ def main(argv: list[str] | None = None) -> int:
         output = render_markdown(results, repo_label)
         if prs is not None:
             output += "\n" + "\n".join(render_pr_section(prs)) + "\n"
-        if args.replies:
-            output += "\n## Suggested first replies\n\n" + "\n\n".join(
-                f"**#{r['number']}** — {r['suggested_reply']}"
-                for r in results) + "\n"
+    if (args.replies or want_voice) and not args.json and not args.html:
+        heading = ("\n## Suggested first replies"
+                   + (" (in your voice)" if want_voice else "") + "\n\n")
+        if voice_profile is not None:
+            heading += f"_{describe_voice(voice_profile)}_\n\n"
+        output += heading + "\n\n".join(
+            f"**#{r['number']}** — {r['suggested_reply']}"
+            for r in results) + "\n"
     if args.output:
         Path(args.output).write_text(output + "\n")
         print(f"wrote {args.output} ({len(results)} issues)", file=sys.stderr)

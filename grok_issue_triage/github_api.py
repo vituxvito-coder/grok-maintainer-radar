@@ -179,3 +179,39 @@ def fetch_open_prs(repo: str, limit: int = 50) -> list[dict]:
 def apply_labels(repo: str, number: int, labels: list[str]) -> None:
     _request(f"/repos/{repo}/issues/{number}/labels", method="POST",
              body={"labels": labels})
+
+
+def fetch_maintainer_comments(repo: str, maintainer: str | None = None,
+                              limit: int = 100) -> list[dict]:
+    """The maintainer's own recent issue comments, newest first.
+
+    These are the voice samples :mod:`grok_issue_triage.voice` learns
+    from. ``maintainer`` defaults to the repo owner (right for personal
+    projects; pass the login for org repos). Scans at most 500 recent
+    comments so a busy repo doesn't turn voice learning into a crawl;
+    bot comments never count as the maintainer's voice.
+    """
+    maintainer = (maintainer or repo.split("/")[0]).lower()
+    found: list[dict] = []
+    for page in range(1, 6):
+        batch = _request(
+            f"/repos/{repo}/issues/comments?sort=created&direction=desc"
+            f"&per_page=100&page={page}")
+        if not batch:
+            break
+        for item in batch:
+            user = item.get("user") or {}
+            if user.get("type") == "Bot" or \
+                    (user.get("login") or "").lower() != maintainer:
+                continue
+            found.append({
+                "body": item.get("body") or "",
+                "author": user.get("login", ""),
+                "created_at": item.get("created_at"),
+                "html_url": item.get("html_url", ""),
+            })
+            if len(found) >= limit:
+                return found
+        if len(batch) < 100:
+            break
+    return found
