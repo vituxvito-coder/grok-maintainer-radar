@@ -28,6 +28,12 @@ you back decisions:
   from your past comments instead of sounding like a bot.
 - **Weekly digest** — the whole backlog on one page: urgent, stale,
   heating up, closable duplicates.
+- **Release-notes draft** — the digest ends with what shipped: issues
+  closed this week grouped breaking / security / features / bug fixes /
+  performance / docs, reporters thanked, ready to paste into a GitHub
+  release. Duplicates, wontfix and answered questions never reach the
+  notes — they sit in a collapsed audit block so you can see exactly
+  what was left out, and why.
 - **Batch mode** — `--batch 20` sends 20 issues per Grok call for large
   backlogs, with automatic per-issue fallback if a batch response
   doesn't parse.
@@ -36,7 +42,7 @@ you back decisions:
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Tests](https://img.shields.io/badge/tests-44%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-62%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
@@ -90,7 +96,11 @@ Sample digest: [`examples/sample-digest.md`](examples/sample-digest.md)
 ```bash
 export XAI_API_KEY=xai-...        # from https://console.x.ai
 python3 -m grok_issue_triage owner/repo            # ranked triage report
-python3 -m grok_issue_triage owner/repo --digest   # weekly digest, PR radar included
+python3 -m grok_issue_triage owner/repo --digest   # weekly digest, PR radar
+                                                   # + release-notes draft
+python3 -m grok_issue_triage owner/repo --release-notes  # just the draft
+python3 -m grok_issue_triage owner/repo --release-notes --since-days 14 \
+    --release-version v1.2.0                       # wider window, named release
 python3 -m grok_issue_triage owner/repo --prs      # add PR radar to the report / JSON
 python3 -m grok_issue_triage owner/repo --replies  # + suggested first replies
 python3 -m grok_issue_triage owner/repo --voice    # replies in your voice
@@ -111,6 +121,18 @@ The digest includes the PR radar by default (`--no-prs` leaves it out);
 original list shape). PR scoring is deterministic — review state, check
 runs and legacy commit statuses from the GitHub API, no Grok call — so
 it costs nothing per PR beyond the API reads.
+
+The digest likewise ends with a release-notes draft from issues closed
+in the last 7 days (`--since-days N` widens it, `--no-release-notes`
+leaves it out; `--release-notes` prints only the draft, no triage and
+no Grok call, so it works in the exact week your backlog hits zero).
+Classification is deterministic and label-first — your own `bug` /
+`enhancement` / `documentation` labels outrank the heuristic, breaking
+and security changes are pulled to the top, and closed-without-shipping
+issues (duplicate, wontfix / not-planned, invalid, answered questions)
+are excluded into a collapsed audit block instead of silently dropped
+or, worse, announced. `--json` carries the same draft as a structured
+`release_notes` object (sections, excluded list, contributors).
 
 ### Replies in your voice
 
@@ -194,14 +216,15 @@ approximates that.
 - **Oldest first**, so duplicates always point at the earlier report.
 - **Tolerant parsing** of model JSON (fences/prose), strict schema after.
 - **Secrets in env vars only** — `XAI_API_KEY`, `GITHUB_TOKEN`.
-- **Deterministic where Grok adds nothing.** PR staleness and CI
-  clustering are arithmetic over API state, so they run free and
-  identically in demo, tests, and production.
+- **Deterministic where Grok adds nothing.** PR staleness, CI
+  clustering and release-notes grouping are arithmetic over API state
+  and your own labels, so they run free and identically in demo, tests,
+  and production — no model call is spent re-reading closed issues.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 44 tests
+python3 -m unittest discover -s tests -v   # 62 tests
 ```
 
 Classification, duplicate detection, JSON parsing, report ranking, backlog
@@ -209,7 +232,10 @@ risk scoring, heat detection, suggested replies, digest sections, PR
 waiting-on states, review-staleness scoring, failing-CI clustering, the
 GitHub enrichment parsing behind them, voice learning (greeting/sign-off
 detection, bot and quote filtering, sample selection), offline voice
-restyling, and Grok voice drafting with its quality-check fallback.
+restyling, Grok voice drafting with its quality-check fallback,
+release-notes grouping (label-first classification, breaking/security
+lead, closed-without-shipping audit, reporter credits, title cleaning),
+the closed-issue window fetch, and the CLI wiring for all of it.
 
 ## Roadmap
 
@@ -217,7 +243,9 @@ restyling, and Grok voice drafting with its quality-check fallback.
 - [x] Grok-drafted replies in the maintainer's own voice (learned from
       past comments)
 - [x] PR radar: stale reviews, failing-CI clusters, ready-to-merge flags
-- [ ] Release-notes draft generated from closed issues each week
+- [x] Release-notes draft generated from closed issues each week
+- [ ] First-response radar: issues still waiting for a first maintainer
+      reply, aged against your own usual response time
 
 ## Why I'm building this on Grok
 

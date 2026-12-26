@@ -11,6 +11,7 @@ import os
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 API = "https://api.github.com"
 
@@ -57,6 +58,61 @@ def fetch_open_issues(repo: str, limit: int = 50) -> list[dict]:
             })
             if len(issues) >= limit:
                 break
+        page += 1
+    return issues
+
+
+def fetch_closed_issues(repo: str, since_days: int = 7,
+                        limit: int = 100,
+                        now: datetime | None = None) -> list[dict]:
+    """Issues closed within the last ``since_days`` days, newest first.
+
+    Feeds the release-notes draft. Pull requests are excluded (the
+    issues API returns them too). Pages are sorted by last update, so
+    paging stops as soon as a whole page predates the window -- a
+    long-lived repo's full closed history is never crawled for a
+    one-week draft. ``state_reason`` (completed / not_planned) and the
+    reporter ride along: the draft excludes not-planned closures and
+    credits the people who reported what shipped.
+    """
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=since_days)
+    issues: list[dict] = []
+    page = 1
+    while len(issues) < limit:
+        batch = _request(
+            f"/repos/{repo}/issues?state=closed&sort=updated"
+            f"&direction=desc&per_page=100&page={page}")
+        if not batch:
+            break
+        page_in_window = False
+        for item in batch:
+            updated = item.get("updated_at") or ""
+            if updated >= cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"):
+                page_in_window = True
+            if "pull_request" in item:
+                continue
+            closed_at = item.get("closed_at") or ""
+            if closed_at < cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"):
+                continue
+            user = item.get("user") or {}
+            issues.append({
+                "number": item["number"],
+                "title": item["title"],
+                "body": item.get("body") or "",
+                "html_url": item["html_url"],
+                "labels": [label["name"]
+                           for label in item.get("labels", [])],
+                "created_at": item.get("created_at"),
+                "closed_at": item.get("closed_at"),
+                "state_reason": item.get("state_reason"),
+                "reporter": user.get("login", ""),
+                "author_type": user.get("type", ""),
+            })
+            if len(issues) >= limit:
+                break
+        if not page_in_window or len(batch) < 100:
+            break
         page += 1
     return issues
 

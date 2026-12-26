@@ -4,6 +4,8 @@ Examples:
     grok-issue-triage owner/repo                 # Grok engine (XAI_API_KEY)
     grok-issue-triage owner/repo --apply-labels  # also write labels back
     grok-issue-triage owner/repo --digest        # digest incl. PR radar
+                                                 # + release-notes draft
+    grok-issue-triage owner/repo --release-notes # just the draft, paste-ready
     grok-issue-triage --demo                     # sample data, no key needed
     grok-issue-triage --from-json issues.json    # triage a local export
 """
@@ -18,10 +20,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
-from .github_api import (apply_labels, fetch_maintainer_comments,
-                         fetch_open_issues, fetch_open_prs)
+from .github_api import (apply_labels, fetch_closed_issues,
+                         fetch_maintainer_comments, fetch_open_issues,
+                         fetch_open_prs)
 from .pr_radar import pr_staleness, render_pr_section
 from .radar import weekly_digest
+from .release_notes import build_release_notes, render_release_notes
 from .voice import (describe_voice, draft_reply, learn_voice,
                     select_voice_samples)
 from .report import render_html, render_markdown
@@ -130,6 +134,45 @@ def sample_prs(now: datetime | None = None) -> list[dict]:
     ]
 
 
+def sample_closed_issues(now: datetime | None = None) -> list[dict]:
+    """Demo closed issues, dated relative to today: one of each shipped
+    section plus the three closures that must NOT reach the release
+    notes (duplicate, wontfix, answered question)."""
+    now = now or datetime.now(timezone.utc)
+
+    def days_ago(days: float) -> str:
+        return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def closed(number, title, labels, reporter, days,
+               state_reason="completed", body=""):
+        return {"number": number, "title": title, "body": body,
+                "html_url":
+                    f"https://github.com/example/project/issues/{number}",
+                "labels": labels, "closed_at": days_ago(days),
+                "state_reason": state_reason, "reporter": reporter}
+
+    return [
+        closed(88, "Drop support for Python 3.9",
+               ["breaking-change"], "maintainer", 1),
+        closed(89, "Fix token leak in debug logs (CVE-2026-12345)",
+               ["security"], "security-researcher", 2),
+        closed(90, "Feature request: export to CSV",
+               ["enhancement"], "data-fan", 2),
+        closed(91, "[Bug] Sync fails on files over 10MB",
+               ["bug"], "power-user", 3),
+        closed(92, "Speed up cold start by caching the index",
+               ["performance"], "maintainer", 4),
+        closed(93, "Typo in README installation section",
+               ["documentation"], "docs-fan", 5),
+        closed(94, "Crash on startup since 2.3",
+               ["duplicate"], "new-user", 3),
+        closed(95, "Add a built-in music player",
+               ["wontfix"], "dreamer", 4, state_reason="not_planned"),
+        closed(96, "How do I export my data?",
+               ["question"], "new-user", 1),
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="grok-issue-triage",
@@ -163,6 +206,19 @@ def main(argv: list[str] | None = None) -> int:
                              "with --digest")
     parser.add_argument("--no-prs", action="store_true",
                         help="leave the PR radar out of the digest")
+    parser.add_argument("--release-notes", action="store_true",
+                        help="print only a paste-ready release-notes "
+                             "draft from recently closed issues "
+                             "(on by default at the end of --digest)")
+    parser.add_argument("--no-release-notes", action="store_true",
+                        help="leave the release-notes draft out of "
+                             "the digest")
+    parser.add_argument("--since-days", type=int, default=7, metavar="N",
+                        help="release-notes window: issues closed in "
+                             "the last N days (default: 7)")
+    parser.add_argument("--release-version", metavar="VERSION",
+                        help="version name for the release-notes "
+                             "heading, e.g. v1.2.0")
     parser.add_argument("--replies", action="store_true",
                         help="append a suggested first reply per issue")
     parser.add_argument("--voice", action="store_true",
@@ -185,27 +241,40 @@ def main(argv: list[str] | None = None) -> int:
                         version=f"grok-issue-triage {__version__}")
     args = parser.parse_args(argv)
 
+    if args.since_days < 1:
+        parser.error("--since-days must be at least 1")
+    if args.release_notes and args.no_release_notes:
+        parser.error("--release-notes and --no-release-notes conflict")
     include_prs = (args.prs or args.digest) and not args.no_prs
+    include_release = (args.release_notes or args.digest) \
+        and not args.no_release_notes
     want_voice = args.voice or bool(args.voice_file)
     voice_comments: list = []
     prs: list[dict] | None = None
+    closed: list[dict] | None = None
     if args.demo:
         issues, repo_label = SAMPLE_ISSUES, "example/project (demo data)"
         engine = "offline" if args.engine == "auto" else args.engine
         if include_prs:
             prs = sample_prs()
+        if include_release:
+            closed = sample_closed_issues()
         if want_voice:
             voice_comments = SAMPLE_MAINTAINER_COMMENTS
     elif args.from_json:
         payload = json.loads(Path(args.from_json).read_text())
-        if isinstance(payload, dict):  # {"issues": [...], "pull_requests": [...]}
-            issues = payload.get("issues", [])
+        if isinstance(payload, dict):  # {"issues": [...], "pull_requests": [...],
+            issues = payload.get("issues", [])  #  "closed_issues": [...]}
             if include_prs:
                 prs = payload.get("pull_requests", [])
+            if include_release:
+                closed = payload.get("closed_issues", [])
         else:  # plain issue list, as before
             issues = payload
             if include_prs:
                 prs = []
+            if include_release:
+                closed = []
         if want_voice and isinstance(payload, dict):
             voice_comments = payload.get("maintainer_comments", [])
         repo_label, engine = args.repo or "local export", args.engine
@@ -213,6 +282,21 @@ def main(argv: list[str] | None = None) -> int:
         issues = fetch_open_issues(args.repo, limit=args.limit)
         if include_prs:
             prs = fetch_open_prs(args.repo, limit=args.limit)
+        if include_release:
+            try:
+                closed = fetch_closed_issues(
+                    args.repo, since_days=args.since_days,
+                    limit=max(args.limit, 100))
+            except Exception as exc:
+                if args.release_notes and not args.digest:
+                    # The draft is the whole request; failing loudly
+                    # beats printing an empty one.
+                    print(f"error: could not fetch closed issues "
+                          f"({exc})", file=sys.stderr)
+                    return 2
+                print(f"warning: could not fetch closed issues "
+                      f"({exc}); digest has no release-notes draft",
+                      file=sys.stderr)
         if want_voice and not args.voice_file:
             try:
                 voice_comments = fetch_maintainer_comments(
@@ -224,6 +308,28 @@ def main(argv: list[str] | None = None) -> int:
         repo_label, engine = args.repo, args.engine
     else:
         parser.error("give a repo (owner/name), --demo, or --from-json FILE")
+
+    maintainer = args.maintainer or (
+        args.repo.split("/")[0] if args.repo else
+        "maintainer" if args.demo else None)
+    if args.release_notes and not args.digest:
+        # Draft only: no triage, no Grok call, works with an empty
+        # backlog -- shipping week is exactly when the backlog is empty.
+        notes = build_release_notes(
+            closed or [], since_days=args.since_days,
+            maintainer=maintainer, version=args.release_version)
+        output = (json.dumps({"release_notes": notes}, indent=2,
+                             ensure_ascii=False)
+                  if args.json else
+                  "\n".join(render_release_notes(notes)))
+        if args.output:
+            Path(args.output).write_text(output + "\n")
+            print(f"wrote {args.output} "
+                  f"({notes['included']} shipped issues)",
+                  file=sys.stderr)
+        else:
+            print(output)
+        return 0
 
     if not issues and not prs:
         print("No open issues. Nothing to triage. 🎉")
@@ -262,18 +368,26 @@ def main(argv: list[str] | None = None) -> int:
             r["suggested_reply"] = reply
             r["reply_source"] = source
     if args.json:
-        if prs is None and voice_profile is None:
+        if prs is None and voice_profile is None and closed is None:
             # unchanged shape for existing consumers
             output = json.dumps(results, indent=2, ensure_ascii=False)
         else:
             payload = {"issues": results}
             if prs is not None:
                 payload["pull_requests"] = [pr_staleness(pr) for pr in prs]
+            if closed is not None:
+                payload["release_notes"] = build_release_notes(
+                    closed, since_days=args.since_days,
+                    maintainer=maintainer,
+                    version=args.release_version)
             if voice_profile is not None:
                 payload["voice"] = voice_profile
             output = json.dumps(payload, indent=2, ensure_ascii=False)
     elif args.digest:
-        output = weekly_digest(results, issues, repo_label, prs=prs)
+        output = weekly_digest(results, issues, repo_label, prs=prs,
+                               closed=closed,
+                               since_days=args.since_days,
+                               maintainer=maintainer)
     elif args.html:
         output = render_html(results, repo_label)
     else:
