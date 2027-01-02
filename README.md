@@ -18,6 +18,11 @@ you back decisions:
   that arrived on a busy day can't rot unnoticed for a month.
 - **Heat detection** — comment volume plus frustrated language flags the
   threads that need a human reply *before* they turn into a pile-on.
+- **First-response radar** — issues nobody on the maintainer side has
+  answered yet, aged against *your own* usual first-response time
+  learned from recent history, so "waiting 3 days" is judged by how
+  this repo normally runs, not a fixed threshold. Draft first replies
+  for the oldest waits ride along.
 - **PR radar** — every open PR labelled by who it is waiting on
   (reviewer / author / CI / nobody, it's approved and green), review
   staleness scored 0–100, and failing checks clustered by name across
@@ -42,7 +47,7 @@ you back decisions:
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Tests](https://img.shields.io/badge/tests-62%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-78%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## See it in 10 seconds (no key, no install)
@@ -56,13 +61,15 @@ python3 -m grok_issue_triage --demo --digest
 ```markdown
 # Maintainer radar — weekly digest for example/project (demo data)
 
-Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **0** ·
-heating up: **2** · closable duplicates: **1**
+Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **0** · heating up: **2** · closable duplicates: **1**
 
 ## Highest backlog risk (don't let these rot)
 
-- **79.5** (critical) #101 App crashes on startup after v2.3 update. — P0, 22d old, 23 comments
-- **53.7** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 11d old, 14 comments
+- **70.0** (critical) #101 App crashes on startup after v2.3 update. — P0, 6d old, 23 comments
+- **48.4** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 2d old, 14 comments
+- **23.4** (low) #105 Typo in README installation section. — P2, 9d old, 0 comments
+- **19.8** (low) #103 Feature request: dark mode for the dashboard. — P2, 3d old, 0 comments
+- **13.4** (low) #102 Crash on startup since 2.3. — P0, 5d old, 3 comments
 
 ## Heating up — reply before it piles on
 
@@ -73,6 +80,25 @@ heating up: **2** · closable duplicates: **1**
 
 - #102 → #101 Crash on startup since 2.3
 
+## First response — still waiting for a first reply
+
+_your usual first reply: median 9h (p90 2.1d, learned from 10 recent issues)_
+
+Waiting: **4** · critical: **3** · overdue: **0** · due: **1** · fresh: **0**
+
+- **99.8** (critical) #105 Typo in README installation section — waiting 9.0d, 24.0× your usual
+- **86.5** (critical) #103 Feature request: dark mode for the dashboard — waiting 3.0d, 8.0× your usual
+- **50.0** (critical) #102 Crash on startup since 2.3 — waiting 5.0d, 13.3× your usual · 3 comment(s), none from you
+- **28.3** (due) #104 How do I export my data to CSV? — waiting 12h, 1.3× your usual
+
+### Draft first replies (oldest waits — edit before sending)
+
+**#105** — Thanks for catching this. Docs fixes are very welcome as a small PR if you're up for it; otherwise we'll fold it into the next docs pass.
+
+**#102** — Thanks for reporting — this is the same issue as #101, so I'm closing this one to keep the discussion in one place. Please follow #101 for updates.
+
+**#103** — Thanks for the idea. To help us judge priority: what are you trying to do today that this would unblock, and how are you working around it right now?
+
 ## Pull requests — who is waiting on whom
 
 Open PRs: **7** · waiting on review: **1** (1 stale ≥7d) · ready to merge: **1** · failing CI: **3** · waiting on author: **1** · drafts: **1**
@@ -81,6 +107,9 @@ Open PRs: **7** · waiting on review: **1** (1 stale ≥7d) · ready to merge: *
 
 - **63.2** (high) #201 Fix startup crash on Windows — waiting on review, 16d · no review yet; no reviewer requested
 - **53.0** (high) #202 Add dark mode toggle — waiting on merge, 6d · approved and green, waiting to merge
+- **24.0** (low) #203 Bump sync chunk size to 16MB — waiting on ci, 5d · failing: ci / integration (windows)
+- **20.4** (low) #207 Update the CI cache key — waiting on ci, 2d · failing: ci / integration (windows)
+- **19.2** (low) #206 Pin flaky integration test retries — waiting on ci, 1d · failing: ci / integration (windows)
 
 ### Failing CI, clustered by check
 
@@ -96,12 +125,15 @@ Sample digest: [`examples/sample-digest.md`](examples/sample-digest.md)
 ```bash
 export XAI_API_KEY=xai-...        # from https://console.x.ai
 python3 -m grok_issue_triage owner/repo            # ranked triage report
-python3 -m grok_issue_triage owner/repo --digest   # weekly digest, PR radar
+python3 -m grok_issue_triage owner/repo --digest   # weekly digest: first-
+                                                   # response + PR radar
                                                    # + release-notes draft
 python3 -m grok_issue_triage owner/repo --release-notes  # just the draft
 python3 -m grok_issue_triage owner/repo --release-notes --since-days 14 \
     --release-version v1.2.0                       # wider window, named release
 python3 -m grok_issue_triage owner/repo --prs      # add PR radar to the report / JSON
+python3 -m grok_issue_triage owner/repo --first-response  # who is still
+                                                   # waiting for a first reply
 python3 -m grok_issue_triage owner/repo --replies  # + suggested first replies
 python3 -m grok_issue_triage owner/repo --voice    # replies in your voice
 python3 -m grok_issue_triage --demo --replies --voice   # see it, no key
@@ -114,6 +146,22 @@ model `grok-4` by default, `--model` / `GROK_MODEL` to change) with the
 earlier open issues in context, so duplicates point backwards to the
 canonical report. Replies are strict JSON, validated against the schema
 before they reach your report.
+
+The digest also carries a first-response section by default
+(`--no-first-response` leaves it out; `--first-response` adds it to the
+plain report and to `--json` as `first_response`). It lists open issues
+with no maintainer-side comment yet — owner / member / collaborator
+comments count, bots and other users don't, and your own issues never
+count as waiting on you — aged against your usual first-response time:
+the median (with p90) learned from the last ~30 answered issues. Bands
+are ratios of that median (due ≥1×, overdue ≥2×, critical ≥4×), so a
+repo that answers in an hour and a repo that answers weekly each get
+judged by their own clock; with fewer than five past responses to learn
+from it says so and falls back to absolute bands. The three oldest
+waits get a draft first reply from the same reply/voice machinery as
+`--replies` — Grok only ever touches the wording, the detection and
+ageing are deterministic. Local exports can opt in per issue with
+`maintainer_replied` plus a `first_response_history` list.
 
 The digest includes the PR radar by default (`--no-prs` leaves it out);
 `--prs` adds it to the plain report, and to `--json` as a
@@ -216,15 +264,16 @@ approximates that.
 - **Oldest first**, so duplicates always point at the earlier report.
 - **Tolerant parsing** of model JSON (fences/prose), strict schema after.
 - **Secrets in env vars only** — `XAI_API_KEY`, `GITHUB_TOKEN`.
-- **Deterministic where Grok adds nothing.** PR staleness, CI
-  clustering and release-notes grouping are arithmetic over API state
-  and your own labels, so they run free and identically in demo, tests,
-  and production — no model call is spent re-reading closed issues.
+- **Deterministic where Grok adds nothing.** First-response ageing,
+  PR staleness, CI clustering and release-notes grouping are arithmetic
+  over API state and your own labels, so they run free and identically
+  in demo, tests and production — no model call is spent re-reading
+  closed issues.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 62 tests
+python3 -m unittest discover -s tests -v   # 78 tests
 ```
 
 Classification, duplicate detection, JSON parsing, report ranking, backlog
@@ -235,7 +284,9 @@ detection, bot and quote filtering, sample selection), offline voice
 restyling, Grok voice drafting with its quality-check fallback,
 release-notes grouping (label-first classification, breaking/security
 lead, closed-without-shipping audit, reporter credits, title cleaning),
-the closed-issue window fetch, and the CLI wiring for all of it.
+the closed-issue window fetch, first-response baseline learning and
+ratio bands (thin-history fallback, maintainer/bot comment rules), and
+the CLI wiring for all of it.
 
 ## Roadmap
 
@@ -244,8 +295,10 @@ the closed-issue window fetch, and the CLI wiring for all of it.
       past comments)
 - [x] PR radar: stale reviews, failing-CI clusters, ready-to-merge flags
 - [x] Release-notes draft generated from closed issues each week
-- [ ] First-response radar: issues still waiting for a first maintainer
+- [x] First-response radar: issues still waiting for a first maintainer
       reply, aged against your own usual response time
+- [ ] Digest delta: what changed since last week (new urgent, resolved,
+      newly stale, first-response trend) instead of a fresh snapshot
 
 ## Why I'm building this on Grok
 

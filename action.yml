@@ -1,7 +1,8 @@
 name: Grok Maintainer Radar
 description: >-
   Triage open issues with Grok and post a weekly maintainer digest
-  (urgent, stale, heating up, closable duplicates) as a workflow summary.
+  (urgent, stale, heating up, first-response waits, PR radar,
+  release-notes draft) as a workflow summary.
 author: vituxvito-coder
 branding:
   icon: radar

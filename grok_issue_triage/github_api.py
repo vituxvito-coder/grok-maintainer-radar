@@ -55,6 +55,7 @@ def fetch_open_issues(repo: str, limit: int = 50) -> list[dict]:
                 "labels": [label["name"] for label in item.get("labels", [])],
                 "created_at": item.get("created_at"),
                 "comments": item.get("comments", 0),
+                "reporter": (item.get("user") or {}).get("login", ""),
             })
             if len(issues) >= limit:
                 break
@@ -230,6 +231,126 @@ def fetch_open_prs(repo: str, limit: int = 50) -> list[dict]:
         return []
     with ThreadPoolExecutor(max_workers=8) as pool:
         return list(pool.map(lambda item: _enrich_pr(repo, item), items))
+
+
+# Commenters who count as "the maintainer side" for first response.
+# author_association is GitHub's own label; the named maintainer also
+# counts even on repos where their association reads NONE (e.g. they
+# commented before joining the org).
+_MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+
+def _first_maintainer_reply(repo: str, number: int,
+                            maintainer: str) -> str | None:
+    """Timestamp of the first maintainer-side comment, or None.
+
+    Comments come oldest first, so the scan stops at the first hit;
+    at most 300 comments are read. A maintainer reply buried past
+    comment 300 on an otherwise unanswered thread is rare enough that
+    "still waiting" is the safer error -- and the digest says how
+    many comments it saw. Bots never count as a first response.
+    """
+    for page in range(1, 4):
+        batch = _optional(
+            f"/repos/{repo}/issues/{number}/comments"
+            f"?per_page=100&page={page}") or []
+        for item in batch:
+            user = item.get("user") or {}
+            if user.get("type") == "Bot" or \
+                    str(user.get("login", "")).endswith("[bot]"):
+                continue
+            if (user.get("login") or "").lower() == maintainer or \
+                    item.get("author_association") \
+                    in _MAINTAINER_ASSOCIATIONS:
+                return item.get("created_at")
+        if len(batch) < 100:
+            break
+    return None
+
+
+def fetch_first_response(repo: str, open_issues: list[dict],
+                         maintainer: str | None = None,
+                         history_limit: int = 30) -> dict:
+    """First-response data for the digest: who is still waiting, and
+    how long a first reply usually takes on this repo.
+
+    Returns ``{"issues": [...], "history": [...]}`` -- copies of the
+    open issues enriched with ``maintainer_replied`` /
+    ``first_response_at``, plus recent history records
+    (``created_at`` + ``first_response_at``) for the baseline in
+    :mod:`grok_issue_triage.first_response`.
+
+    History comes from the most recent issues (open ones already
+    checked ride along free; closed ones fill the sample up to
+    ``history_limit`` responded issues). Per-issue comment scans run
+    8-wide and are best-effort: a failed scan reads as "no reply
+    found", never as a crashed digest. Issues with zero comments
+    need no scan at all -- nobody has replied, by definition.
+    """
+    maintainer = (maintainer or repo.split("/")[0]).lower()
+
+    def enrich(issue: dict) -> dict:
+        issue = dict(issue)
+        if not issue.get("comments"):
+            issue["maintainer_replied"] = False
+            issue["first_response_at"] = None
+            return issue
+        first = _first_maintainer_reply(repo, issue["number"], maintainer)
+        issue["maintainer_replied"] = first is not None
+        issue["first_response_at"] = first
+        return issue
+
+    if open_issues:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            enriched = list(pool.map(enrich, open_issues))
+    else:
+        enriched = []
+    history = [
+        {"number": i["number"], "created_at": i.get("created_at"),
+         "first_response_at": i["first_response_at"]}
+        for i in enriched
+        if i.get("first_response_at")
+        and (i.get("reporter") or "").lower() != maintainer
+    ]
+    if len(history) < history_limit:
+        open_numbers = {i["number"] for i in enriched}
+        candidates = []
+        for page in range(1, 3):  # most recent ~200 issues is plenty
+            batch = _optional(
+                f"/repos/{repo}/issues?state=all&sort=created"
+                f"&direction=desc&per_page=100&page={page}") or []
+            for item in batch:
+                if "pull_request" in item \
+                        or item["number"] in open_numbers \
+                        or not item.get("comments"):
+                    continue
+                reporter = (item.get("user") or {}).get("login", "")
+                if reporter.lower() == maintainer:
+                    continue
+                candidates.append({
+                    "number": item["number"],
+                    "created_at": item.get("created_at"),
+                    "comments": item.get("comments", 0),
+                    "reporter": reporter,
+                })
+            if len(batch) < 100 or len(candidates) >= 60:
+                break
+        # Scan a bounded slice: enough to fill the sample even if
+        # half the recent threads never got a reply either.
+        scan = candidates[:max(0, (history_limit - len(history)) * 2)]
+        if scan:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                checked = list(pool.map(enrich, scan))
+            for issue in checked:
+                if issue.get("first_response_at"):
+                    history.append({
+                        "number": issue["number"],
+                        "created_at": issue.get("created_at"),
+                        "first_response_at": issue["first_response_at"],
+                    })
+                if len(history) >= history_limit:
+                    break
+    return {"issues": enriched, "history": history[:history_limit]}
 
 
 def apply_labels(repo: str, number: int, labels: list[str]) -> None:

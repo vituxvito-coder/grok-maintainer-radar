@@ -1,14 +1,14 @@
 # Maintainer radar — weekly digest for example/project (demo data)
 
-Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **1** · heating up: **2** · closable duplicates: **1**
+Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **0** · heating up: **2** · closable duplicates: **1**
 
 ## Highest backlog risk (don't let these rot)
 
-- **87.9** (critical) #101 App crashes on startup after v2.3 update. — P0, 36d old, 23 comments
-- **62.1** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 25d old, 14 comments
-- **18.0** (low) #103 Feature request: dark mode for the dashboard. — P2, 0d old, 0 comments
-- **18.0** (low) #105 Typo in README installation section. — P2, 0d old, 0 comments
-- **12.0** (low) #102 Crash on startup since 2.3. — P0, 0d old, 0 comments
+- **70.0** (critical) #101 App crashes on startup after v2.3 update. — P0, 6d old, 23 comments
+- **48.4** (high) #106 Sync fails with 500 error when file is over 10MB. — P1, 2d old, 14 comments
+- **23.4** (low) #105 Typo in README installation section. — P2, 9d old, 0 comments
+- **19.8** (low) #103 Feature request: dark mode for the dashboard. — P2, 3d old, 0 comments
+- **13.4** (low) #102 Crash on startup since 2.3. — P0, 5d old, 3 comments
 
 ## Heating up — reply before it piles on
 
@@ -18,6 +18,25 @@ Open backlog: **6** issues · urgent (P0/P1): **3** · stale ≥30d: **1** · he
 ## Close as duplicate (one glance each)
 
 - #102 → #101 Crash on startup since 2.3
+
+## First response — still waiting for a first reply
+
+_your usual first reply: median 9h (p90 2.1d, learned from 10 recent issues)_
+
+Waiting: **4** · critical: **3** · overdue: **0** · due: **1** · fresh: **0**
+
+- **99.8** (critical) #105 Typo in README installation section — waiting 9.0d, 24.0× your usual
+- **86.5** (critical) #103 Feature request: dark mode for the dashboard — waiting 3.0d, 8.0× your usual
+- **50.0** (critical) #102 Crash on startup since 2.3 — waiting 5.0d, 13.3× your usual · 3 comment(s), none from you
+- **28.3** (due) #104 How do I export my data to CSV? — waiting 12h, 1.3× your usual
+
+### Draft first replies (oldest waits — edit before sending)
+
+**#105** — Thanks for catching this. Docs fixes are very welcome as a small PR if you're up for it; otherwise we'll fold it into the next docs pass.
+
+**#102** — Thanks for reporting — this is the same issue as #101, so I'm closing this one to keep the discussion in one place. Please follow #101 for updates.
+
+**#103** — Thanks for the idea. To help us judge priority: what are you trying to do today that this would unblock, and how are you working around it right now?
 
 ## Pull requests — who is waiting on whom
 

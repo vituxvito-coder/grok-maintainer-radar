@@ -3,7 +3,8 @@
 Examples:
     grok-issue-triage owner/repo                 # Grok engine (XAI_API_KEY)
     grok-issue-triage owner/repo --apply-labels  # also write labels back
-    grok-issue-triage owner/repo --digest        # digest incl. PR radar
+    grok-issue-triage owner/repo --digest        # digest incl. first-
+                                                 # response + PR radar
                                                  # + release-notes draft
     grok-issue-triage owner/repo --release-notes # just the draft, paste-ready
     grok-issue-triage --demo                     # sample data, no key needed
@@ -20,9 +21,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
+from .first_response import (build_first_response,
+                             render_first_response_section)
 from .github_api import (apply_labels, fetch_closed_issues,
-                         fetch_maintainer_comments, fetch_open_issues,
-                         fetch_open_prs)
+                         fetch_first_response, fetch_maintainer_comments,
+                         fetch_open_issues, fetch_open_prs)
 from .pr_radar import pr_staleness, render_pr_section
 from .radar import weekly_digest
 from .release_notes import build_release_notes, render_release_notes
@@ -74,6 +77,51 @@ SAMPLE_MAINTAINER_COMMENTS = [
     "Hey — docs fix is welcome as a small PR if you're up for it. "
     "Otherwise I'll fold it into the next docs pass.\n\nCheers, Sam",
 ]
+
+
+def sample_issues(now: datetime | None = None) -> list[dict]:
+    """Demo backlog dated relative to today, so the digest shows the
+    same mix whenever it runs: the two hot threads already have the
+    maintainer in them, while a docs typo has waited 9 days for a
+    first reply and a fresh question is still inside the usual
+    response time (see sample_first_response_history)."""
+    now = now or datetime.now(timezone.utc)
+    # number -> (age in days, maintainer already replied?)
+    shape = {101: (6, True), 102: (5, False), 103: (3, False),
+             104: (0.5, False), 105: (9, False), 106: (2, True)}
+    issues = []
+    for sample in SAMPLE_ISSUES:
+        issue = dict(sample)
+        age_days, replied = shape[issue["number"]]
+        created = now - timedelta(days=age_days)
+        issue["created_at"] = created.strftime("%Y-%m-%dT%H:%M:%SZ")
+        issue.setdefault("comments", 3 if issue["number"] == 102 else 0)
+        issue["reporter"] = "demo-user"
+        issue["maintainer_replied"] = replied
+        issue["first_response_at"] = (
+            (created + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if replied else None)
+        issues.append(issue)
+    return issues
+
+
+def sample_first_response_history(
+        now: datetime | None = None) -> list[dict]:
+    """Demo history: this maintainer usually answers in ~9 hours
+    (median), with a long tail -- so a 9-day wait reads as 24x the
+    usual, not just "old"."""
+    now = now or datetime.now(timezone.utc)
+    history = []
+    for idx, hours in enumerate(
+            (2, 4, 6, 8, 8, 10, 14, 26, 50, 96)):
+        created = now - timedelta(days=30 - idx * 2)
+        history.append({
+            "number": 60 + idx,
+            "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "first_response_at": (created + timedelta(hours=hours))
+            .strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+    return history
 
 
 def load_voice_file(path: str) -> list:
@@ -213,6 +261,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-release-notes", action="store_true",
                         help="leave the release-notes draft out of "
                              "the digest")
+    parser.add_argument("--first-response", action="store_true",
+                        help="include the first-response radar "
+                             "(issues with no maintainer reply yet, "
+                             "aged against your usual response time, "
+                             "drafts for the oldest); on by default "
+                             "with --digest")
+    parser.add_argument("--no-first-response", action="store_true",
+                        help="leave the first-response radar out of "
+                             "the digest")
     parser.add_argument("--since-days", type=int, default=7, metavar="N",
                         help="release-notes window: issues closed in "
                              "the last N days (default: 7)")
@@ -245,20 +302,28 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--since-days must be at least 1")
     if args.release_notes and args.no_release_notes:
         parser.error("--release-notes and --no-release-notes conflict")
+    if args.first_response and args.no_first_response:
+        parser.error("--first-response and --no-first-response conflict")
     include_prs = (args.prs or args.digest) and not args.no_prs
     include_release = (args.release_notes or args.digest) \
         and not args.no_release_notes
+    include_first = (args.first_response or args.digest) \
+        and not args.no_first_response
     want_voice = args.voice or bool(args.voice_file)
     voice_comments: list = []
     prs: list[dict] | None = None
     closed: list[dict] | None = None
+    first_history: list[dict] | None = None
     if args.demo:
-        issues, repo_label = SAMPLE_ISSUES, "example/project (demo data)"
+        issues = sample_issues()
+        repo_label = "example/project (demo data)"
         engine = "offline" if args.engine == "auto" else args.engine
         if include_prs:
             prs = sample_prs()
         if include_release:
             closed = sample_closed_issues()
+        if include_first:
+            first_history = sample_first_response_history()
         if want_voice:
             voice_comments = SAMPLE_MAINTAINER_COMMENTS
     elif args.from_json:
@@ -269,17 +334,35 @@ def main(argv: list[str] | None = None) -> int:
                 prs = payload.get("pull_requests", [])
             if include_release:
                 closed = payload.get("closed_issues", [])
+            if include_first:
+                first_history = payload.get("first_response_history", [])
         else:  # plain issue list, as before
             issues = payload
             if include_prs:
                 prs = []
             if include_release:
                 closed = []
+            if include_first:
+                first_history = []
         if want_voice and isinstance(payload, dict):
             voice_comments = payload.get("maintainer_comments", [])
         repo_label, engine = args.repo or "local export", args.engine
     elif args.repo:
         issues = fetch_open_issues(args.repo, limit=args.limit)
+        if include_first:
+            try:
+                fetched = fetch_first_response(
+                    args.repo, issues, maintainer=args.maintainer)
+                issues = fetched["issues"]
+                first_history = fetched["history"]
+            except Exception as exc:
+                if args.first_response and not args.digest:
+                    print(f"error: could not fetch first-response "
+                          f"data ({exc})", file=sys.stderr)
+                    return 2
+                print(f"warning: could not fetch first-response "
+                      f"data ({exc}); digest has no first-response "
+                      "section", file=sys.stderr)
         if include_prs:
             prs = fetch_open_prs(args.repo, limit=args.limit)
         if include_release:
@@ -367,8 +450,35 @@ def main(argv: list[str] | None = None) -> int:
                 use_grok=use_grok, model=args.model)
             r["suggested_reply"] = reply
             r["reply_source"] = source
+    first_data = None
+    if first_history is not None:
+        first_data = build_first_response(
+            issues, first_history, maintainer=maintainer,
+            results=results)
+        # Draft the nudge for the oldest waits through the same
+        # reply/voice machinery as --replies (Grok only for wording,
+        # template otherwise); bounded to three so a big backlog
+        # doesn't turn the digest into a drafting bill.
+        profile = voice_profile or {"sample_count": 0, "usable": False}
+        samples = select_voice_samples(voice_comments)
+        result_by_number = {r["number"]: r for r in results}
+        issue_by_number = {i["number"]: i for i in issues}
+        use_grok = engine == "grok" or (
+            engine == "auto" and bool(os.environ.get("XAI_API_KEY")))
+        oldest = sorted(first_data["waiting"],
+                        key=lambda w: -w["wait_hours"])[:3]
+        for entry in oldest:
+            result = result_by_number.get(entry["number"])
+            if result is None:
+                continue
+            draft, source = draft_reply(
+                result, issue_by_number.get(entry["number"], {}),
+                profile, samples, use_grok=use_grok, model=args.model)
+            entry["draft"] = draft
+            entry["draft_source"] = source
     if args.json:
-        if prs is None and voice_profile is None and closed is None:
+        if prs is None and voice_profile is None and closed is None \
+                and first_data is None:
             # unchanged shape for existing consumers
             output = json.dumps(results, indent=2, ensure_ascii=False)
         else:
@@ -380,6 +490,8 @@ def main(argv: list[str] | None = None) -> int:
                     closed, since_days=args.since_days,
                     maintainer=maintainer,
                     version=args.release_version)
+            if first_data is not None:
+                payload["first_response"] = first_data
             if voice_profile is not None:
                 payload["voice"] = voice_profile
             output = json.dumps(payload, indent=2, ensure_ascii=False)
@@ -387,11 +499,15 @@ def main(argv: list[str] | None = None) -> int:
         output = weekly_digest(results, issues, repo_label, prs=prs,
                                closed=closed,
                                since_days=args.since_days,
-                               maintainer=maintainer)
+                               maintainer=maintainer,
+                               first_response=first_data)
     elif args.html:
         output = render_html(results, repo_label)
     else:
         output = render_markdown(results, repo_label)
+        if first_data is not None:
+            output += "\n" + "\n".join(
+                render_first_response_section(first_data)) + "\n"
         if prs is not None:
             output += "\n" + "\n".join(render_pr_section(prs)) + "\n"
     if (args.replies or want_voice) and not args.json and not args.html:

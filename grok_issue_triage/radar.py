@@ -11,6 +11,9 @@ actually burn maintainers out:
 * **Suggested first replies** -- a draft the maintainer can send in one
   click instead of writing the same "thanks, can you share a repro?" for
   the hundredth time.
+* **First-response radar** -- who never got a first reply at all, aged
+  against the maintainer's own usual response time (see
+  :mod:`grok_issue_triage.first_response`).
 * **Weekly digest** -- the whole backlog on one page: what came in, what
   is urgent, what is stale, what can be closed as duplicate, and a
   release-notes draft from what closed this week (see
@@ -117,11 +120,14 @@ def weekly_digest(results: list[dict], issues: list[dict], repo: str,
                   prs: list[dict] | None = None,
                   closed: list[dict] | None = None,
                   since_days: int = 7,
-                  maintainer: str | None = None) -> str:
-    """One-page digest. Pass ``prs`` to embed the PR radar section and
+                  maintainer: str | None = None,
+                  first_response: dict | None = None) -> str:
+    """One-page digest. Pass ``prs`` to embed the PR radar section,
     ``closed`` (recently closed issues) to end with a release-notes
-    draft; ``None`` (the default for both) keeps the issue-only digest
-    byte-identical for existing consumers."""
+    draft, and ``first_response`` (built by
+    :mod:`grok_issue_triage.first_response`) for the still-waiting
+    section; ``None`` (the default for all) keeps the issue-only
+    digest byte-identical for existing consumers."""
     now = now or datetime.now(timezone.utc)
     by_number = {i["number"]: i for i in issues}
     risks = sorted((backlog_risk(r, by_number[r["number"]], now)
@@ -158,6 +164,9 @@ def weekly_digest(results: list[dict], issues: list[dict], repo: str,
         lines += ["", "## Close as duplicate (one glance each)", ""]
         for r in dupes:
             lines.append(f"- #{r['number']} → #{r['duplicate_of']} {r['title']}")
+    if first_response is not None:
+        from .first_response import render_first_response_section
+        lines += [""] + render_first_response_section(first_response)
     if prs is not None:
         from .pr_radar import render_pr_section
         lines += [""] + render_pr_section(prs, now)
